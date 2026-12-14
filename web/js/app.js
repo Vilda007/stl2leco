@@ -307,7 +307,12 @@ export function initApp() {
       bomEl.innerHTML = `<div class="bom-chips"><span><strong>${kit.totalPieces}×</strong> řezaných dílků</span><span><strong>${kit.totalStuds}</strong> LEČO spojů</span><span><strong>${kit.coneLogosPlaced}×</strong> logo kuželu zespodu (0,2 mm)</span></div>`;
     }
 
-    const slug = state.rawName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'model';
+    const slug = state.rawName
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'model';
     dlEl.innerHTML = '';
 
     const btnZip = document.createElement('button');
