@@ -1,11 +1,12 @@
 // cone-logo.js — Watertight negative-deboss Traffic Cone logo (0.2 mm recess, constant size).
 // Used on the underside of every Mode 2 ("Přesný tvar na LEČO dílky") piece.
-// Narrowest feature >= 0.45 mm (> 0.4 mm nozzle extrusion width); total footprint 5.60 x 6.40 mm.
+// Narrowest feature >= 0.42 mm (> 0.4 mm nozzle extrusion width); total footprint 3.60 x 4.80 mm
+// so it fits cleanly between 8.0 mm-pitch anti-studs on upper layers as well as flat bottoms.
 
 import { ensureCCW, ensureCW } from './polygon-ops.js';
 
-export const CONE_LOGO_W = 5.60;
-export const CONE_LOGO_H = 6.40;
+export const CONE_LOGO_W = 3.60;
+export const CONE_LOGO_H = 4.80;
 export const CONE_LOGO_DEPTH = 0.20;
 
 function roundedRectRing(cx, y0, w, h, r, segs = 3) {
@@ -33,43 +34,41 @@ function roundedRectRing(cx, y0, w, h, r, segs = 3) {
  */
 export function getConeLogoShapes(cx, cy, rotated90 = false) {
   const yBase = -CONE_LOGO_H / 2;
-  // Cone body trapezoid: y = 1.05..6.40, hw(1.05) = 2.15, hw(6.40) = 0.45
-  const hwAt = (y) => 2.15 - ((y - 1.05) * (2.15 - 0.45)) / (6.40 - 1.05);
+  // Cone body trapezoid: y = 0.87..4.80, hw(0.87) = 1.40, hw(4.80) = 0.34
+  const hwAt = (y) => 1.40 - ((y - 0.87) * (1.40 - 0.34)) / (4.80 - 0.87);
 
   const rawShapes = [
-    // 1. Bottom base bar (y: 0.00..0.60, w: 5.60)
-    roundedRectRing(0, yBase + 0.00, 5.60, 0.60, 0.22, 3),
-    // 2. Bottom black band (y: 1.05..2.05)
+    // 1. Bottom base bar (y: 0.00..0.45, w: 3.60)
+    roundedRectRing(0, yBase + 0.00, 3.60, 0.45, 0.16, 3),
+    // 2. Bottom black band (y: 0.87..1.62)
     [
-      [-hwAt(1.05), yBase + 1.05],
-      [ hwAt(1.05), yBase + 1.05],
-      [ hwAt(2.05), yBase + 2.05],
-      [-hwAt(2.05), yBase + 2.05],
+      [-hwAt(0.87), yBase + 0.87],
+      [ hwAt(0.87), yBase + 0.87],
+      [ hwAt(1.62), yBase + 1.62],
+      [-hwAt(1.62), yBase + 1.62],
     ],
-    // 3. Middle black band (y: 2.85..3.95)
+    // 3. Middle black band (y: 2.17..2.97)
     [
-      [-hwAt(2.85), yBase + 2.85],
-      [ hwAt(2.85), yBase + 2.85],
-      [ hwAt(3.95), yBase + 3.95],
-      [-hwAt(3.95), yBase + 3.95],
+      [-hwAt(2.17), yBase + 2.17],
+      [ hwAt(2.17), yBase + 2.17],
+      [ hwAt(2.97), yBase + 2.97],
+      [-hwAt(2.97), yBase + 2.97],
     ],
-    // 4. Top black band with rounded top cap (y: 4.75..6.40)
+    // 4. Top black band with rounded top cap (y: 3.52..4.80)
     (() => {
-      const yb = yBase + 4.75;
-      const yt = yBase + 6.40;
-      const rTop = 0.20;
-      const hwB = hwAt(4.75);
-      const hwT = hwAt(6.40) - rTop;
+      const yb = yBase + 3.52;
+      const yt = yBase + 4.80;
+      const rTop = 0.14;
+      const hwB = hwAt(3.52);
+      const hwT = hwAt(4.80) - rTop;
       const pts = [
         [-hwB, yb],
         [ hwB, yb],
       ];
-      // Right top rounded corner
       for (let s = 0; s <= 3; s++) {
         const a = (Math.PI / 2) * (s / 3);
         pts.push([hwT + rTop * Math.cos(a), yt - rTop + rTop * Math.sin(a)]);
       }
-      // Left top rounded corner
       for (let s = 0; s <= 3; s++) {
         const a = Math.PI / 2 + (Math.PI / 2) * (s / 3);
         pts.push([-hwT + rTop * Math.cos(a), yt - rTop + rTop * Math.sin(a)]);
@@ -80,7 +79,6 @@ export function getConeLogoShapes(cx, cy, rotated90 = false) {
 
   return rawShapes.map((ring) => {
     const mapped = ring.map(([lx, ly]) => {
-      // Bottom-face view (looking from -Z toward +Z with +Y up): negate X so it reads upright & unmirrored
       const px = rotated90 ? -ly : -lx;
       const py = rotated90 ? lx : ly;
       return [cx + px, cy + py];
@@ -94,7 +92,6 @@ export function getConeLogoShapes(cx, cy, rotated90 = false) {
 
 /**
  * Extrude the 0.2 mm negative recesses of the cone logo upward from zBot into the solid.
- * Caller must include `shapes.map(s => s.cw)` in the bottom cap holes at z = zBot!
  */
 export function extrudeConeLogoRecesses(mb, shapes, zBot, depth = CONE_LOGO_DEPTH) {
   const zCeil = zBot + depth;
@@ -146,36 +143,42 @@ export function findConeLogoPlacement(outerPoly, existingHoles = [], botSockets 
   }
   const cx0 = (minX + maxX) / 2;
   const cy0 = (minY + maxY) / 2;
+  const minSocketDist = sockR + 0.25;
 
   const isClear = (cx, cy, rot90) => {
-    const hw = (rot90 ? CONE_LOGO_H : CONE_LOGO_W) / 2 + 0.35;
-    const hh = (rot90 ? CONE_LOGO_W : CONE_LOGO_H) / 2 + 0.35;
-    // Sample perimeter + center of logo bounding box
-    const samples = [
-      [cx, cy],
-      [cx - hw, cy - hh], [cx + hw, cy - hh], [cx + hw, cy + hh], [cx - hw, cy + hh],
-      [cx, cy - hh], [cx, cy + hh], [cx - hw, cy], [cx + hw, cy],
-    ];
-    for (const [sx, sy] of samples) {
-      if (!pointInPoly2D(sx, sy, outerPoly)) return false;
-      if (distToPolyEdges2D(sx, sy, outerPoly) < 0.25) return false;
-      for (const h of existingHoles) {
-        if (pointInPoly2D(sx, sy, h) || distToPolyEdges2D(sx, sy, h) < 0.25) return false;
+    const shapes = getConeLogoShapes(cx, cy, rot90);
+    for (const sh of shapes) {
+      const ring = sh.ccw;
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i], b = ring[(i + 1) % ring.length];
+        for (const [sx, sy] of [a, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]]) {
+          if (!pointInPoly2D(sx, sy, outerPoly)) return null;
+          if (distToPolyEdges2D(sx, sy, outerPoly) < 0.25) return null;
+          for (const h of existingHoles) {
+            if (pointInPoly2D(sx, sy, h) || distToPolyEdges2D(sx, sy, h) < 0.25) return null;
+          }
+          for (const [bx, by] of botSockets) {
+            if (Math.hypot(sx - bx, sy - by) < minSocketDist) return null;
+          }
+        }
       }
     }
-    // Check clearance from circular anti-stud sockets
-    const minSocketDist = sockR + 0.35;
-    for (const [bx, by] of botSockets) {
-      const dx = Math.max(0, Math.abs(bx - cx) - (hw - 0.35));
-      const dy = Math.max(0, Math.abs(by - cy) - (hh - 0.35));
-      if (Math.hypot(dx, dy) < minSocketDist) return false;
-    }
-    return true;
+    return shapes;
   };
 
-  // Try center first, then spiral/grid offsets around center
   const candidates = [[cx0, cy0]];
-  const step = 1.5;
+  // Add midpoints between nearby anti-studs (intersections of the 8mm grid)
+  for (let i = 0; i < botSockets.length; i++) {
+    for (let j = i + 1; j < botSockets.length; j++) {
+      const mx = (botSockets[i][0] + botSockets[j][0]) / 2;
+      const my = (botSockets[i][1] + botSockets[j][1]) / 2;
+      if (Math.hypot(botSockets[i][0] - botSockets[j][0], botSockets[i][1] - botSockets[j][1]) < 12.5) {
+        candidates.push([mx, my], [mx, my + 0.45], [mx, my - 0.45], [mx + 0.45, my], [mx - 0.45, my]);
+      }
+    }
+  }
+  // Fine spiral grid around center
+  const step = 1.0;
   for (let r = step; r <= Math.max(maxX - minX, maxY - minY) / 2; r += step) {
     for (let dx = -r; dx <= r; dx += step) {
       candidates.push([cx0 + dx, cy0 + r], [cx0 + dx, cy0 - r]);
@@ -187,8 +190,9 @@ export function findConeLogoPlacement(outerPoly, existingHoles = [], botSockets 
 
   for (const rot90 of [false, true]) {
     for (const [cx, cy] of candidates) {
-      if (isClear(cx, cy, rot90)) {
-        return { cx, cy, rotated90: rot90, shapes: getConeLogoShapes(cx, cy, rot90) };
+      const shapes = isClear(cx, cy, rot90);
+      if (shapes) {
+        return { cx, cy, rotated90: rot90, shapes };
       }
     }
   }
