@@ -14,7 +14,7 @@ import {
 } from './mesh/legalize.js?v=202612141430';
 import {
   legalizeSliceMesh, buildSlicedPrintPlate, buildSlicedLayerMesh, buildSlicedZip, buildSlicedPartsOnlyZip,
-} from './mesh/legalize-slice.js?v=202612141645';
+} from './mesh/legalize-slice.js?v=202612141720';
 
 const STATS_API = 'api/stats.php';
 

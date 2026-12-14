@@ -101,6 +101,15 @@ function assertValidMode2Kit(kit2, label) {
   assert.equal(kit2.interlockAudit.unmatedCovered, 0, `Mode 2 unmatedCovered=${kit2.interlockAudit.unmatedCovered} on ${label}`);
   assert.equal(kit2.interlockAudit.outsideStuds, 0, `Mode 2 outsideStuds=${kit2.interlockAudit.outsideStuds} on ${label}`);
   assert.equal(kit2.interlockAudit.exposedSockets, 0, `Mode 2 exposedSockets=${kit2.interlockAudit.exposedSockets} on ${label}`);
+  if (label.startsWith('cone ')) {
+    const p1 = kit2.pieces[1];
+    const pts = p1.botJointPts || [];
+    assert.equal(pts.length, 4, `Expected symmetric 2x2 (4) sockets on cone, got ${pts.length}`);
+    for (const [bx, by] of pts) {
+      assert.ok(pts.some(([ox, oy]) => Math.abs(ox + bx) < 0.05 && Math.abs(oy - by) < 0.05), `Asymmetric cone X joint at (${bx}, ${by})`);
+      assert.ok(pts.some(([ox, oy]) => Math.abs(ox - bx) < 0.05 && Math.abs(oy + by) < 0.05), `Asymmetric cone Y joint at (${bx}, ${by})`);
+    }
+  }
   for (const p of kit2.pieces) {
     assertWatertight(p.mesh, `Mode 2 piece ${p.code} (${label})`);
     assert.equal(p.coneLogo, true, `Mode 2 piece ${p.code} missing coneLogo (${label})`);
