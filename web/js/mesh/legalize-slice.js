@@ -3096,10 +3096,12 @@ export function legalizeSliceMesh(mb, opts = {}) {
   const originX = (gMinX + gMaxX) / 2 - (nxGrid * LEGO_BRICK_PITCH) / 2;
   const originY = (gMinY + gMaxY) / 2 - (nyGrid * LEGO_BRICK_PITCH) / 2;
 
-  const targetBlockMm = opts.blockStepMm || (spanX > 420 ? 88 : spanX > 280 ? 64 : spanX > 140 ? 48 : 32);
+  const maxSpanXY = Math.max(spanX, spanY);
+  const autoBlockMm = maxSpanXY > 420 ? 112 : maxSpanXY > 280 ? 80 : maxSpanXY > 180 ? 56 : maxSpanXY > 120 ? 48 : 32;
+  const targetBlockMm = opts.blockStepMm || (shMb.faces.length > 50000 ? Math.max(64, autoBlockMm) : autoBlockMm);
   const staggerXMm = Math.round((targetBlockMm / 2) / LEGO_BRICK_PITCH) * LEGO_BRICK_PITCH;
   const staggerYMm = Math.max(16, Math.round((targetBlockMm * 0.4) / LEGO_BRICK_PITCH) * LEGO_BRICK_PITCH);
-  const targetDz = opts.layerHeightMm || (spanZ > 220 ? 28.8 : spanZ > 100 ? 19.2 : 12.8);
+  const targetDz = opts.layerHeightMm || (spanZ > 220 ? 32.0 : spanZ > 120 ? 22.4 : 12.8);
 
   const maxCourses = Math.max(1, Math.floor(spanZ / 9.6));
   const nCourses = Math.max(1, Math.min(maxCourses, Math.min(8, Math.round(spanZ / targetDz))));
@@ -3294,6 +3296,7 @@ export function legalizeSliceMesh(mb, opts = {}) {
     p.code = `V${String(p.iz + 1).padStart(2, '0')}-${String(layerCounts[p.iz]).padStart(2, '0')}`;
   }
 
+  const thinPieces = pieces.filter(p => (p.hadTopCut && p.topStuds === 0) || (p.hadBotCut && p.botSockets === 0)).length;
   const dzAvg = spanZ / Math.max(1, usedLayers.length);
   return {
     mode: 'slice',
@@ -3303,6 +3306,7 @@ export function legalizeSliceMesh(mb, opts = {}) {
     pieces,
     periscopeCount: 0,
     coneLogosPlaced,
+    thinPieces,
     nLayers: usedLayers.length,
     layerCounts,
     totalPieces: pieces.length,

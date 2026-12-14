@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-import { detectLanguage, saveLanguage, t } from './i18n.js?v=202612141405';
+import { detectLanguage, saveLanguage, t } from './i18n.js?v=202612141415';
 import { parse3DFile, computeMeshBBox, transformMeshToMm, buildSampleModel } from './mesh/mesh-loader.js';
 import { meshToBinarySTL, triggerDownload } from './mesh/stl-exporter.js';
 import {
@@ -80,6 +80,8 @@ export function initApp() {
     studDiamMm: LEGO_STUD_DIAM_DEFAULT,
     sockDiamMm: LEGO_SOCK_DIAM_DEFAULT,
     kit: null,
+    rawManifold: null,
+    lastError: false,
   };
 
   // --- Three.js Scene ---
@@ -213,6 +215,7 @@ export function initApp() {
     updateTolUI();
     updateDimsInfo();
     updateStatsAndLayerUI();
+    updateWarnings();
     renderBomAndDownloads();
   }
 
@@ -333,23 +336,66 @@ export function initApp() {
     updateLayerLabel();
   }
 
+  function updateWarnings() {
+    const warnEl = document.getElementById('leco-warnings');
+    if (!warnEl) return;
+    const msgs = [];
+    if (state.lastError) {
+      msgs.push(t(state.lang, 'errComputeFailed'));
+    }
+    if (state.normMesh) {
+      const bb = computeMeshBBox(state.normMesh);
+      const tris = state.normMesh.faces.length;
+      if (Math.min(bb.w, bb.d) < 12 || bb.h < 9.6) {
+        msgs.push(t(state.lang, 'warnTooSmall', { w: bb.w.toFixed(1), d: bb.d.toFixed(1), h: bb.h.toFixed(1) }));
+      }
+      if (bb.w > 220 || bb.d > 220 || bb.h > 220) {
+        msgs.push(t(state.lang, 'warnLargeBounds', { w: bb.w.toFixed(0), d: bb.d.toFixed(0), h: bb.h.toFixed(0) }));
+      }
+      if (tris > 50000) {
+        msgs.push(t(state.lang, 'warnHighPoly', { tris }));
+      }
+      if (state.rawManifold && !state.rawManifold.watertight) {
+        msgs.push(t(state.lang, 'warnNotWatertight', { bnd: state.rawManifold.boundaryEdges }));
+      }
+    }
+    if (state.kit && state.kit.mode === 'slice' && state.kit.thinPieces > 0) {
+      msgs.push(t(state.lang, 'warnThinSlice', { cnt: state.kit.thinPieces }));
+    }
+    if (msgs.length) {
+      warnEl.innerHTML = msgs.map(m => `<div>${m}</div>`).join('');
+      warnEl.style.display = 'block';
+    } else {
+      warnEl.innerHTML = '';
+      warnEl.style.display = 'none';
+    }
+  }
+
   function rebuildLeco() {
     if (!state.normMesh) return;
+    state.lastError = false;
     document.getElementById('legalize-stats').textContent = t(state.lang, 'computing');
+    updateWarnings();
 
     setTimeout(() => {
-      const opts = {
-        name: state.rawName,
-        roofStuds: state.roofStuds,
-        bottomAntistuds: state.bottomAntistuds,
-        hollowInterior: state.hollowInterior,
-        studDiamMm: state.studDiamMm,
-        sockDiamMm: state.sockDiamMm,
-      };
-      state.kit = state.legMode === 'bricks'
-        ? legalizeMesh(state.normMesh, opts)
-        : legalizeSliceMesh(state.normMesh, opts);
-      pingStat('d', `mode:${state.legMode}`);
+      try {
+        const opts = {
+          name: state.rawName,
+          roofStuds: state.roofStuds,
+          bottomAntistuds: state.bottomAntistuds,
+          hollowInterior: state.hollowInterior,
+          studDiamMm: state.studDiamMm,
+          sockDiamMm: state.sockDiamMm,
+        };
+        state.kit = state.legMode === 'bricks'
+          ? legalizeMesh(state.normMesh, opts)
+          : legalizeSliceMesh(state.normMesh, opts);
+        pingStat('d', `mode:${state.legMode}`);
+      } catch (err) {
+        console.error('LECO build error:', err);
+        state.kit = null;
+        state.lastError = true;
+      }
 
       const kit = state.kit;
       const nLayers = kit ? (kit.mode === 'bricks' ? kit.grid.nz : kit.nLayers) : 1;
@@ -360,6 +406,7 @@ export function initApp() {
       slider.value = String(nLayers);
 
       updateStatsAndLayerUI();
+      updateWarnings();
       renderBomAndDownloads();
       renderScene();
     }, 10);
@@ -454,6 +501,7 @@ export function initApp() {
     state.sampleId = sampleId;
     state.rawName = name;
     state.rawMesh = mb;
+    state.rawManifold = mb.verifyManifold();
     state.rotX = 0; state.rotY = 0; state.rotZ = 0;
     state.modelScale = 1;
 

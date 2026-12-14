@@ -177,6 +177,7 @@
 
         <div id="legalize-bom" class="legalize-bom"></div>
         <div id="legalize-downloads" class="dl-actions"></div>
+        <div id="leco-warnings" class="leco-warnings" style="display:none"></div>
       </div>
     </div>
 
@@ -268,6 +269,26 @@
         <p data-i18n-html="how3Desc"></p>
       </div>
     </div>
+
+    <h2 data-i18n="constraintsTitle" style="margin-top:26px"></h2>
+    <div class="about" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">
+      <div>
+        <h3 data-i18n="c1Title"></h3>
+        <p data-i18n-html="c1Desc"></p>
+      </div>
+      <div>
+        <h3 data-i18n="c2Title"></h3>
+        <p data-i18n-html="c2Desc"></p>
+      </div>
+      <div>
+        <h3 data-i18n="c3Title"></h3>
+        <p data-i18n-html="c3Desc"></p>
+      </div>
+      <div>
+        <h3 data-i18n="c4Title"></h3>
+        <p data-i18n-html="c4Desc"></p>
+      </div>
+    </div>
   </section>
 </div>
 </main>
@@ -292,7 +313,7 @@
 </footer>
 
 <script type="module">
-  import('./js/app.js?v=202612141405')
+  import('./js/app.js?v=202612141415')
     .then(m => m.initApp())
     .catch(err => {
       console.error('STL2LEČO init error:', err);

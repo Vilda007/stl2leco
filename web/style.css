@@ -662,3 +662,17 @@ dialog.support-modal::backdrop {
 @media (max-width: 520px) {
   .support-modal-body { flex-direction: column; align-items: center; }
 }
+
+.leco-warnings {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(244, 162, 97, 0.12);
+  border: 1px solid rgba(244, 162, 97, 0.45);
+  color: #fbd38d;
+  font-size: .82rem;
+  line-height: 1.45;
+}
+.leco-warnings div + div {
+  margin-top: 4px;
+}
