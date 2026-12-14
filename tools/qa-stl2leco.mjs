@@ -94,7 +94,24 @@ console.log('4. Testing 3D parsers (Binary STL, ASCII STL, OBJ, 3MF)...');
   console.log('   OK: Binary STL, ASCII STL, OBJ, 3MF all parsed cleanly.');
 }
 
-console.log('5. Testing Mode 1 (bricks) & Mode 2 (slice + cone logo) on sample models...');
+function assertValidMode2Kit(kit2, label) {
+  assert.ok(kit2 && kit2.totalPieces > 0, `Mode 2 failed on ${label}`);
+  assert.equal(kit2.coneLogosPlaced, kit2.totalPieces, `Mode 2 missing cone logo on ${label}: ${kit2.coneLogosPlaced}/${kit2.totalPieces}`);
+  assert.equal(kit2.interlockAudit.zeroConn, 0, `Mode 2 zeroConn=${kit2.interlockAudit.zeroConn} on ${label}`);
+  assert.equal(kit2.interlockAudit.unmatedCovered, 0, `Mode 2 unmatedCovered=${kit2.interlockAudit.unmatedCovered} on ${label}`);
+  assert.equal(kit2.interlockAudit.outsideStuds, 0, `Mode 2 outsideStuds=${kit2.interlockAudit.outsideStuds} on ${label}`);
+  assert.equal(kit2.interlockAudit.exposedSockets, 0, `Mode 2 exposedSockets=${kit2.interlockAudit.exposedSockets} on ${label}`);
+  for (const p of kit2.pieces) {
+    assertWatertight(p.mesh, `Mode 2 piece ${p.code} (${label})`);
+    assert.equal(p.coneLogo, true, `Mode 2 piece ${p.code} missing coneLogo (${label})`);
+    assert.ok((p.botSockets + p.topStuds) >= 1, `Mode 2 piece ${p.code} has 0 connectors (${label})`);
+    assert.equal((p.components || []).length, 1, `Mode 2 piece ${p.code} is multi-body (${(p.components || []).length}) (${label})`);
+    assert.ok(Math.min(p.wMm, p.dMm) >= 5.8 && Math.max(p.wMm, p.dMm) >= 7.5 && p.hMm >= 3.0,
+      `Mode 2 piece ${p.code} too thin (${p.wMm}x${p.dMm}x${p.hMm} mm) (${label})`);
+  }
+}
+
+console.log('5. Testing Mode 1 (bricks) & Mode 2 (slice + 100% cone logo + 1:1 interlock) on sample models...');
 for (const id of ['pyramid', 'house', 'cone', 'cube']) {
   const s = buildSampleModel(id);
 
@@ -108,26 +125,69 @@ for (const id of ['pyramid', 'house', 'cone', 'cube']) {
   const zip1 = buildLegalizeZip(kit1, id);
   assert.ok(zip1.byteLength > 500);
 
-  const kit2 = legalizeSliceMesh(s.mesh, { name: s.name, roofStuds: false, bottomAntistuds: false });
-  assert.ok(kit2 && kit2.totalPieces > 0, `Mode 2 failed on ${id}`);
-  assert.ok(kit2.coneLogosPlaced > 0, `Mode 2 placed 0 cone logos on ${id}`);
-  for (const p of kit2.pieces) {
-    assertWatertight(p.mesh, `Mode 2 piece ${p.code} (${id})`);
+  let kit2Default = null;
+  let layer0BotSockets = 0;
+  for (const roofStuds of [false, true]) {
+    for (const bottomAntistuds of [false, true]) {
+      const kit2 = legalizeSliceMesh(s.mesh, { name: s.name, roofStuds, bottomAntistuds });
+      assertValidMode2Kit(kit2, `${id} roof=${roofStuds} bot=${bottomAntistuds}`);
+      if (!roofStuds && !bottomAntistuds) kit2Default = kit2;
+      if (!roofStuds && bottomAntistuds) {
+        layer0BotSockets = kit2.pieces.filter(p => p.iz === 0).reduce((acc, p) => acc + p.botSockets, 0);
+        assert.ok(layer0BotSockets > 0, `Mode 2 bottomAntistuds produced 0 bottom sockets on ${id}`);
+      }
+    }
   }
-  const kit2Bot = legalizeSliceMesh(s.mesh, { name: s.name, roofStuds: false, bottomAntistuds: true });
-  const layer0BotSockets = kit2Bot.pieces.filter(p => p.iz === 0).reduce((acc, p) => acc + p.botSockets, 0);
-  assert.ok(layer0BotSockets > 0, `Mode 2 bottomAntistuds produced 0 bottom sockets on ${id}`);
-  for (const p of kit2Bot.pieces) {
-    assertWatertight(p.mesh, `Mode 2 bottomAntistuds piece ${p.code} (${id})`);
-  }
-  const plate2 = buildSlicedPrintPlate(kit2.pieces);
+  const plate2 = buildSlicedPrintPlate(kit2Default.pieces);
   assertWatertight(plate2.mesh, `Mode 2 plate (${id})`);
-  const layer2 = buildSlicedLayerMesh(kit2, 0);
+  const layer2 = buildSlicedLayerMesh(kit2Default, 0);
   assertWatertight(layer2.mesh, `Mode 2 layer 0 (${id})`);
-  const zip2 = buildSlicedZip(kit2, id);
+  const zip2 = buildSlicedZip(kit2Default, id);
   assert.ok(zip2.byteLength > 500);
 
-  console.log(`   OK [${id}]: Mode1=${kit1.totalBricks} bricks (0 unconnected), Mode2=${kit2.totalPieces} pieces (${kit2.coneLogosPlaced} cone logos, ${layer0BotSockets} bottom anti-studs when enabled)`);
+  console.log(`   OK [${id}]: Mode1=${kit1.totalBricks} bricks (0 unconnected), Mode2=${kit2Default.totalPieces} pieces (${kit2Default.coneLogosPlaced}/${kit2Default.totalPieces} cone logos, 0 unmated, ${layer0BotSockets} bottom anti-studs when enabled)`);
+}
+
+console.log('6. Testing Mode 2 edge-case geometries (sharp spire, stepped twin-turret L-building, flat single-layer tile)...');
+{
+  // 6a. Sharp spire tapering to r=1.0 mm (verifies top Z-cut merges instead of severing unconnectable tip!)
+  const spire = new MeshBuilder(1e-4);
+  spire.addBox(-20, -20, 0, 20, 20, 5.0);
+  spire.addLimb([0, 0, 4.9], [0, 0, 52.0], 16.0, 1.0, 24);
+  const kSpire = legalizeSliceMesh(spire, { name: 'Spire', roofStuds: false, bottomAntistuds: false });
+  assertValidMode2Kit(kSpire, 'sharp-spire');
+
+  // 6b. Stepped L-shape with twin turrets (verifies multi-body layer splitting + stepped roofStuds safety)
+  const castle = new MeshBuilder(1e-4);
+  castle.addBox(-32, -24, 0, 32, 0, 19.2);
+  castle.addBox(-32, -1.0, 0, -8, 24, 19.2);
+  castle.addBox(-28, -20, 19.0, -12, -4, 36.0);
+  castle.addBox(12, -20, 19.0, 28, -4, 36.0);
+  for (const roofStuds of [false, true]) {
+    const kCastle = legalizeSliceMesh(castle, { name: 'Castle', roofStuds, bottomAntistuds: true });
+    assertValidMode2Kit(kCastle, `castle roof=${roofStuds}`);
+  }
+
+  // 6c. Flat 1-layer plaque (24x24x4.8 mm) with bottomAntistuds=false, roofStuds=false -> must still get >=1 connector + cone logo!
+  const flatTile = new MeshBuilder(1e-4);
+  flatTile.addBox(-12, -12, 0, 12, 12, 4.8);
+  const kFlat = legalizeSliceMesh(flatTile, { name: 'FlatTile', roofStuds: false, bottomAntistuds: false });
+  assertValidMode2Kit(kFlat, 'flat-1layer-tile');
+
+  // 6d. Larger 2x scaled models (96x96x88 mm cone & 96x80x76.8 mm house) exercising multi-column staggered X+Y+Z cuts!
+  for (const id of ['cone', 'house', 'pyramid']) {
+    const base = buildSampleModel(id).mesh;
+    const big = new MeshBuilder(1e-4);
+    for (const [x, y, z] of base.verts) big.verts.push([x * 2, y * 2, z * 2]);
+    for (const [a, b, c] of base.faces) big.faces.push([a, b, c]);
+    for (const bottomAntistuds of [false, true]) {
+      const kBig = legalizeSliceMesh(big, { name: `Big-${id}`, roofStuds: true, bottomAntistuds });
+      assert.ok(kBig.totalPieces >= 8, `Expected multi-column X/Y/Z slicing on 2x ${id}, got ${kBig.totalPieces}`);
+      assertValidMode2Kit(kBig, `2x-${id} bot=${bottomAntistuds}`);
+    }
+  }
+
+  console.log(`   OK: Spire (${kSpire.totalPieces} pcs), Twin-turret L-castle, Flat 1-layer tile (${kFlat.totalPieces} pc), and 2x multi-column models all 100% watertight, mated, and cone-stamped.`);
 }
 
 console.log('\nALL QA CHECKS PASSED!');

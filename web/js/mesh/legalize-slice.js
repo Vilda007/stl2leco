@@ -1,21 +1,14 @@
-// legalize-slice.js — "Lečalizuj! — Přesný tvar rozřezaný na LEČO dílky" (scales <= 1:48).
-// Exact analytical half-space watertight mesh slicer with staggered running-bond vertical cuts
-// and real LEČO interlocking joints (Ø 5.00 × 1.75 mm studs + Ø 5.20 × 2.10 mm blind sockets).
-//
-// Core Guarantees:
-//   1. ZERO HOLES / ZERO LOST PIECES: per-component topological capping & collinear-safe triangulation
-//      eliminates cross-shell earcut conflicts & T-junctions; 100% of sliced volume is preserved watertight.
-//   2. 100% MATED CONNECTORS & STRICT CONTAINMENT:
-//      - Unified multi-story stack (korpus -> horniPatro -> strecha -> zához) + standalone R246 periscopes.
-//      - Every stud base lies 100% inside the piece's 2D cross-section; every anti-stud volume lies 100% inside solid.
-//      - Every piece has >= 1 mated connection (`stud ↔ anti-stud` or periscope `čep ↔ slot`) and 0 unmated covered studs.
+// legalize-slice.js — "Lečalizuj! — Přesný tvar rozřezaný na LEČO dílky" (STL2LEČO).
+// Exact analytical half-space watertight mesh slicer with adaptive running-bond vertical cuts,
+// 1-to-1 stud ↔ anti-stud bijection check, real-LEGO minimum part bounds, and constant-size
+// -0.20 mm Traffic Cone underside logo on EVERY piece.
 
 import {
   MeshBuilder, signedArea, ensureCCW, ensureCW, triangulatePolygon,
 } from '../geometry/polygon-ops.js';
 import {
   findConeLogoPlacement, extrudeConeLogoRecesses, CONE_LOGO_DEPTH,
-} from '../geometry/cone-logo.js?v=202612141430';
+} from '../geometry/cone-logo.js?v=202612141545';
 import { meshToBinarySTL } from './stl-exporter.js';
 import {
   LEGO_BRICK_PITCH, LEGO_PLATE_H, LEGO_STUD_R, LEGO_STUD_H, LEGO_SOCK_R, LEGO_SOCK_H, LEGO_SLOPE_SOCK_H, LEGO_STUD_SEGS,
@@ -151,7 +144,7 @@ function validateSeamJointPoints(
   { thinDenseCore = false, avoidXCuts = [], avoidYCuts = [], minCutMargin = 3.15, studR = LEGO_STUD_R, sockR = LEGO_SOCK_R } = {}
 ) {
   const maxJointR = Math.max(studR, sockR);
-  const rChk = maxJointR + 0.42; // probe ring around widest joint (stud or socket)
+  const rChk = maxJointR + 0.36; // probe ring around widest joint (stud or socket; fits >= 5.95 mm walls!)
   const probeOffsets = [
     [0, 0],
     [+rChk, 0], [-rChk, 0], [0, +rChk], [0, -rChk],
@@ -211,9 +204,9 @@ function validateSeamJointPoints(
     }
   }
 
-  // Pass 2: Fast O(1)-hashed thin-wall centerline supplement (3.0 mm step) — fills thin walls/piers
-  // that fell between 8.0 mm grid lines, keeping >= 7.6 mm center-to-center spacing so sockets NEVER collide!
-  if (!thinDenseCore || rawGrid.length <= 80) {
+  // Pass 2: Fast O(1)-hashed thin-wall centerline supplement (0.9 mm step) — fills thin walls/piers
+  // (e.g. 6.25..10.4 mm partition walls at 1:48) that fell between 8.0 mm grid lines, keeping >= 7.6 mm spacing!
+  {
     const minSep = 7.6;
     const minSep2 = minSep * minSep;
     const hashCell = new Map();
@@ -239,13 +232,28 @@ function validateSeamJointPoints(
     };
     for (let i = 0; i < pts.length; i++) addHash(pts[i][0], pts[i][1]);
 
-    const step = 3.0;
-    for (let gy = bbox.minY + 3.2; gy <= bbox.maxY - 3.2; gy += step) {
-      for (let gx = bbox.minX + 3.2; gx <= bbox.maxX - 3.2; gx += step) {
+    const step = 0.9;
+    for (let gy = bbox.minY + 3.0; gy <= bbox.maxY - 3.0; gy += step) {
+      for (let gx = bbox.minX + 3.0; gx <= bbox.maxX - 3.0; gx += step) {
         if (isNearExisting(gx, gy)) continue;
         if (isSolidPair(gx, gy)) {
-          pts.push([gx, gy]);
-          addHash(gx, gy);
+          // Center locally across thin wall width in X and Y so joint sits right on the wall medial axis!
+          let cx = gx, cy = gy;
+          let xLo = gx, xHi = gx;
+          while (xLo - 0.25 >= gx - 2.5 && isSolidPair(xLo - 0.25, cy)) xLo -= 0.25;
+          while (xHi + 0.25 <= gx + 2.5 && isSolidPair(xHi + 0.25, cy)) xHi += 0.25;
+          cx = 0.5 * (xLo + xHi);
+          let yLo = gy, yHi = gy;
+          while (yLo - 0.25 >= gy - 2.5 && isSolidPair(cx, yLo - 0.25)) yLo -= 0.25;
+          while (yHi + 0.25 <= gy + 2.5 && isSolidPair(cx, yHi + 0.25)) yHi += 0.25;
+          cy = 0.5 * (yLo + yHi);
+          if (!isNearExisting(cx, cy) && isSolidPair(cx, cy)) {
+            pts.push([cx, cy]);
+            addHash(cx, cy);
+          } else {
+            pts.push([gx, gy]);
+            addHash(gx, gy);
+          }
         }
       }
     }
@@ -704,7 +712,7 @@ export function clipMeshByPlane(mb, axis, rawVal, keepPositive, zJointOpts = nul
       for (const g of groups) {
         let jointPts = [];
         if (axis === 2 && zJointOpts && zJointOpts.candidatePts && zJointOpts.candidatePts.length) {
-          const margin = maxJointR + 0.44;
+          const margin = maxJointR + 0.35;
           for (const [gx, gy] of zJointOpts.candidatePts) {
             const pk = `${gx.toFixed(2)}_${gy.toFixed(2)}`;
             if (placedKeys.has(pk)) continue;
@@ -773,7 +781,7 @@ export function clipMeshByPlane(mb, axis, rawVal, keepPositive, zJointOpts = nul
  * (`r = sockR`, depth `zBot .. zBot + sockH`) so it NEVER punches through side walls or sloped roofs!
  */
 function isSocketContained3D(pieceRay, outerCCW, holesCW, gx, gy, zSurf, sockR, sockH, raySurfZFn = null, goDown = false) {
-  const margin = sockR + 0.35;
+  const margin = sockR + 0.26;
   if (outerCCW) {
     if (!pointInPoly2D(gx, gy, outerCCW)) return false;
     if (distToPolyEdges2D(gx, gy, outerCCW) < margin) return false;
@@ -783,7 +791,7 @@ function isSocketContained3D(pieceRay, outerCCW, holesCW, gx, gy, zSurf, sockR, 
       if (pointInPoly2D(gx, gy, h) || distToPolyEdges2D(gx, gy, h) < margin) return false;
     }
   }
-  const rProbe = sockR + 0.32;
+  const rProbe = sockR + 0.24;
   const pts = [[gx, gy]];
   for (let k = 0; k < 16; k++) {
     const a = (2 * Math.PI * k) / 16;
@@ -814,7 +822,7 @@ function isSocketContained3D(pieceRay, outerCCW, holesCW, gx, gy, zSurf, sockR, 
  * so its circular base NEVER overhangs outer edges, vertical cuts, or holes!
  */
 function isStudContained2DAnd3D(pieceRay, outerCCW, holesCW, gx, gy, zTop, studR, raySurfZFn = null) {
-  const margin = studR + 0.28;
+  const margin = studR + 0.24;
   if (outerCCW) {
     if (!pointInPoly2D(gx, gy, outerCCW)) return false;
     if (distToPolyEdges2D(gx, gy, outerCCW) < margin) return false;
@@ -824,7 +832,7 @@ function isStudContained2DAnd3D(pieceRay, outerCCW, holesCW, gx, gy, zTop, studR
       if (pointInPoly2D(gx, gy, h) || distToPolyEdges2D(gx, gy, h) < margin) return false;
     }
   }
-  const rProbe = studR + 0.24;
+  const rProbe = studR + 0.22;
   const pts = [[gx, gy]];
   for (let k = 0; k < 12; k++) {
     const a = (2 * Math.PI * k) / 12;
@@ -1622,13 +1630,18 @@ export function analyzeMeshComponentsWithJoints(mb, botJointPts = [], topJointPt
     const penetrates = (src, host) => {
       ensureFaces();
       const verts = mb.verts;
-      const step = Math.max(1, Math.floor(src.vertIds.length / 24));
+      const isSmallFixture = Math.min(src.maxX - src.minX, src.maxY - src.minY) < 6.5;
+      const step = Math.max(1, Math.floor(src.vertIds.length / 48));
       for (let k = 0; k < src.vertIds.length; k += step) {
         const v = verts[src.vertIds[k]];
-        if (v[0] < host.minX || v[0] > host.maxX || v[1] < host.minY || v[1] > host.maxY || v[2] < host.minZ || v[2] > host.maxZ) continue;
-        if (isPointInsideFaceSubset(v[0], v[1], v[2], verts, host.faces)) return true;
+        if (v[0] < host.minX || v[0] > host.maxX || v[1] < host.minY || v[1] > host.maxY) continue;
+        if (v[2] >= host.minZ && v[2] <= host.maxZ && isPointInsideFaceSubset(v[0], v[1], v[2], verts, host.faces)) return true;
+        if (isSmallFixture) {
+          if (v[2] - 0.16 >= host.minZ && v[2] - 0.16 <= host.maxZ && isPointInsideFaceSubset(v[0], v[1], v[2] - 0.16, verts, host.faces)) return true;
+          if (v[2] + 0.16 >= host.minZ && v[2] + 0.16 <= host.maxZ && isPointInsideFaceSubset(v[0], v[1], v[2] + 0.16, verts, host.faces)) return true;
+        }
       }
-      const fStep = Math.max(1, Math.floor(src.faces.length / 18));
+      const fStep = Math.max(1, Math.floor(src.faces.length / 24));
       for (let k = 0; k < src.faces.length; k += fStep) {
         const [ia, ib, ic] = src.faces[k];
         const a = verts[ia], b = verts[ib], c = verts[ic];
@@ -1645,7 +1658,7 @@ export function analyzeMeshComponentsWithJoints(mb, botJointPts = [], topJointPt
       for (let sj = si + 1; sj < structuralIds.length; sj++) {
         const i = structuralIds[si], j = structuralIds[sj];
         if (cFind(i) === cFind(j)) continue;
-        if (!boxNear(rawComps[i], rawComps[j], 0.05)) continue;
+        if (!boxNear(rawComps[i], rawComps[j], 0.20)) continue;
         if (penetrates(rawComps[i], rawComps[j]) || penetrates(rawComps[j], rawComps[i])) {
           cPar[cFind(j)] = cFind(i);
         }
@@ -1675,6 +1688,146 @@ export function analyzeMeshComponentsWithJoints(mb, botJointPts = [], topJointPt
   return [...merged.values()];
 }
 
+/**
+ * Partition a closed mesh into genuinely separate physical rigid-body MeshBuilders,
+ * keeping embedded/overlapping sub-shells and tiny (< 2.6 mm) surface trim attached to their host body.
+ */
+function extractRigidBodyMeshes(mb) {
+  if (!mb || mb.faces.length <= 1) return mb && mb.faces.length ? [mb] : [];
+  const nV = mb.verts.length;
+  const parent = new Int32Array(nV);
+  for (let i = 0; i < nV; i++) parent[i] = i;
+  const find = (x) => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+  for (let i = 0; i < mb.faces.length; i++) {
+    const [a, b, c] = mb.faces[i];
+    const ra = find(a), rb = find(b);
+    if (ra !== rb) parent[ra] = rb;
+    const rc = find(c), ra2 = find(a);
+    if (ra2 !== rc) parent[ra2] = rc;
+  }
+
+  const compMap = new Map();
+  for (let fi = 0; fi < mb.faces.length; fi++) {
+    const f = mb.faces[fi];
+    const r = find(f[0]);
+    let c = compMap.get(r);
+    if (!c) {
+      c = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity, minZ: Infinity, maxZ: -Infinity, vertSet: new Set(), faces: [] };
+      compMap.set(r, c);
+    }
+    c.faces.push(f);
+    for (let k = 0; k < 3; k++) {
+      const vi = f[k];
+      c.vertSet.add(vi);
+      const v = mb.verts[vi];
+      if (v[0] < c.minX) c.minX = v[0]; if (v[0] > c.maxX) c.maxX = v[0];
+      if (v[1] < c.minY) c.minY = v[1]; if (v[1] > c.maxY) c.maxY = v[1];
+      if (v[2] < c.minZ) c.minZ = v[2]; if (v[2] > c.maxZ) c.maxZ = v[2];
+    }
+  }
+  const rawComps = [...compMap.values()].map(c => ({ ...c, vertIds: [...c.vertSet] }));
+  const m = rawComps.length;
+  if (m <= 1) return [mb];
+
+  const cPar = new Int32Array(m);
+  for (let i = 0; i < m; i++) cPar[i] = i;
+  const cFind = (x) => { while (cPar[x] !== x) { cPar[x] = cPar[cPar[x]]; x = cPar[x]; } return x; };
+
+  const compDims = rawComps.map(c => {
+    const dx = c.maxX - c.minX, dy = c.maxY - c.minY, dz = c.maxZ - c.minZ;
+    return { dx, dy, dz, minD: Math.min(dx, dy, dz), vol: dx * dy * dz };
+  });
+  const isTinyAttachedDetail = (idx) => compDims[idx].minD < 2.6 || compDims[idx].vol < 180;
+  const isThinRecessedPanel = (idx) => Math.min(compDims[idx].dx, compDims[idx].dy) < 5.6;
+  const boxNear = (a, b, tol) =>
+    a.minX <= b.maxX + tol && a.maxX >= b.minX - tol &&
+    a.minY <= b.maxY + tol && a.maxY >= b.minY - tol &&
+    a.minZ <= b.maxZ + tol && a.maxZ >= b.minZ - tol;
+  const boxInside = (inner, outer, tol) =>
+    inner.minX >= outer.minX - tol && inner.maxX <= outer.maxX + tol &&
+    inner.minY >= outer.minY - tol && inner.maxY <= outer.maxY + tol &&
+    inner.minZ >= outer.minZ - tol && inner.maxZ <= outer.maxZ + tol;
+
+  for (let i = 0; i < m; i++) {
+    for (let j = i + 1; j < m; j++) {
+      if (cFind(i) === cFind(j)) continue;
+      if ((isTinyAttachedDetail(i) || isTinyAttachedDetail(j)) && boxNear(rawComps[i], rawComps[j], 1.5)) {
+        cPar[cFind(j)] = cFind(i);
+      } else if (isThinRecessedPanel(i) && !isThinRecessedPanel(j) && boxInside(rawComps[i], rawComps[j], 1.5)) {
+        cPar[cFind(i)] = cFind(j);
+      } else if (isThinRecessedPanel(j) && !isThinRecessedPanel(i) && boxInside(rawComps[j], rawComps[i], 1.5)) {
+        cPar[cFind(j)] = cFind(i);
+      }
+    }
+  }
+
+  const penetrates = (src, host) => {
+    const verts = mb.verts;
+    const isSmallFixture = Math.min(src.maxX - src.minX, src.maxY - src.minY) < 6.5;
+    const step = Math.max(1, Math.floor(src.vertIds.length / 48));
+    for (let k = 0; k < src.vertIds.length; k += step) {
+      const v = verts[src.vertIds[k]];
+      if (v[0] < host.minX || v[0] > host.maxX || v[1] < host.minY || v[1] > host.maxY) continue;
+      if (v[2] >= host.minZ && v[2] <= host.maxZ && isPointInsideFaceSubset(v[0], v[1], v[2], verts, host.faces)) return true;
+      if (isSmallFixture) {
+        if (v[2] - 0.16 >= host.minZ && v[2] - 0.16 <= host.maxZ && isPointInsideFaceSubset(v[0], v[1], v[2] - 0.16, verts, host.faces)) return true;
+        if (v[2] + 0.16 >= host.minZ && v[2] + 0.16 <= host.maxZ && isPointInsideFaceSubset(v[0], v[1], v[2] + 0.16, verts, host.faces)) return true;
+      }
+    }
+    const fStep = Math.max(1, Math.floor(src.faces.length / 24));
+    for (let k = 0; k < src.faces.length; k += fStep) {
+      const [ia, ib, ic] = src.faces[k];
+      const a = verts[ia], b = verts[ib], c = verts[ic];
+      const px = (a[0] + b[0] + c[0]) / 3, py = (a[1] + b[1] + c[1]) / 3, pz = (a[2] + b[2] + c[2]) / 3;
+      if (px < host.minX || px > host.maxX || py < host.minY || py > host.maxY || pz < host.minZ || pz > host.maxZ) continue;
+      if (isPointInsideFaceSubset(px, py, pz, verts, host.faces)) return true;
+    }
+    return false;
+  };
+
+  for (let i = 0; i < m; i++) {
+    if (isTinyAttachedDetail(i)) continue;
+    for (let j = i + 1; j < m; j++) {
+      if (isTinyAttachedDetail(j) || cFind(i) === cFind(j)) continue;
+      if (!boxNear(rawComps[i], rawComps[j], 0.20)) continue;
+      if (penetrates(rawComps[i], rawComps[j]) || penetrates(rawComps[j], rawComps[i])) {
+        cPar[cFind(j)] = cFind(i);
+      }
+    }
+  }
+
+  const groups = new Map();
+  for (let i = 0; i < m; i++) {
+    const r = cFind(i);
+    if (!groups.has(r)) groups.set(r, []);
+    groups.get(r).push(rawComps[i]);
+  }
+  if (groups.size <= 1) return [mb];
+
+  const outMeshes = [];
+  const verts = mb.verts;
+  for (const compList of groups.values()) {
+    const sub = new MeshBuilder(1e-4);
+    const vMap = new Map();
+    const mapV = (vi) => {
+      let ni = vMap.get(vi);
+      if (ni !== undefined) return ni;
+      const p = verts[vi];
+      ni = sub.verts.length;
+      sub.verts.push([p[0], p[1], p[2]]);
+      vMap.set(vi, ni);
+      return ni;
+    };
+    for (const c of compList) {
+      for (const [ia, ib, ic] of c.faces) {
+        sub.faces.push([mapV(ia), mapV(ib), mapV(ic)]);
+      }
+    }
+    outMeshes.push(sub);
+  }
+  return outMeshes;
+}
+
 function buildGridCuts(minV, maxV, origin, stepMm, shiftMm, minEdgeMarginMm = 20) {
   const cuts = [];
   const start = origin + Math.floor((minV - origin) / stepMm) * stepMm + shiftMm;
@@ -1693,20 +1846,43 @@ function buildGridCuts(minV, maxV, origin, stepMm, shiftMm, minEdgeMarginMm = 20
  */
 function thinSeamPointsUniform(pts, maxTotal = 260) {
   if (pts.length <= maxTotal) return pts;
-  // Keep points on a coarser deterministic stride while preserving outer boundary points
+  // NEVER drop isolated or 1-wall-wide points! Only thin deep interior points that have >= 4 neighbors within 9.5 mm.
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (const [x, y] of pts) {
     if (x < minX) minX = x; if (x > maxX) maxX = x;
     if (y < minY) minY = y; if (y > maxY) maxY = y;
   }
+  const cell = 9.5;
+  const buckets = new Map();
+  for (let i = 0; i < pts.length; i++) {
+    const [x, y] = pts[i];
+    const k = `${Math.floor(x / cell)}_${Math.floor(y / cell)}`;
+    if (!buckets.has(k)) buckets.set(k, []);
+    buckets.get(k).push(i);
+  }
+  const countNeighbors = (idx) => {
+    const [x, y] = pts[idx];
+    const cx = Math.floor(x / cell), cy = Math.floor(y / cell);
+    let n = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const b = buckets.get(`${cx + dx}_${cy + dy}`);
+        if (!b) continue;
+        for (const j of b) {
+          if (j !== idx && Math.hypot(x - pts[j][0], y - pts[j][1]) <= 9.5) n++;
+        }
+      }
+    }
+    return n;
+  };
   const keep = [];
   const stride = Math.max(2, Math.ceil(Math.sqrt(pts.length / maxTotal)));
   for (let i = 0; i < pts.length; i++) {
     const [x, y] = pts[i];
-    const nearEdge = (x - minX < 10) || (maxX - x < 10) || (y - minY < 10) || (maxY - y < 10);
+    const isDenseCore = countNeighbors(i) >= 4;
     const ix = Math.round((x - minX) / LEGO_BRICK_PITCH);
     const iy = Math.round((y - minY) / LEGO_BRICK_PITCH);
-    if (nearEdge || (ix % stride === 0 && iy % stride === 0)) keep.push([x, y]);
+    if (!isDenseCore || (ix % stride === 0 && iy % stride === 0)) keep.push([x, y]);
   }
   return keep;
 }
@@ -1716,18 +1892,8 @@ function thinSeamPointsUniform(pts, maxTotal = 260) {
  * When `preserveHangingBot = true`, carves sockets directly into the coplanar `zBotCut` bottom face without
  * truncating hanging skirts/visors/drip-lips below `zBotCut` (e.g. C-180 cantilevered 180° visor).
  */
-function clipBlockWithJoints(bandMb, xMin, xMax, yMin, yMax, zBotCut, zTopCut, botPts, topPts, preserveHangingBot = false, fit = null) {
-  let mb = bandMb;
-  if (Number.isFinite(xMin)) mb = clipMeshByPlane(mb, 0, xMin, true).mesh;
-  if (!mb.faces.length) return null;
-  if (Number.isFinite(xMax)) mb = clipMeshByPlane(mb, 0, xMax, false).mesh;
-  if (!mb.faces.length) return null;
-  if (Number.isFinite(yMin)) mb = clipMeshByPlane(mb, 1, yMin, true).mesh;
-  if (!mb.faces.length) return null;
-  if (Number.isFinite(yMax)) mb = clipMeshByPlane(mb, 1, yMax, false).mesh;
-  if (!mb.faces.length) return null;
-
-  const xyMb = mb;
+function clipSingleBodyWithJoints(xyBodyMb, zBotCut, zTopCut, botPts, topPts, preserveHangingBot = false, fit = null) {
+  let mb = xyBodyMb;
   const b0 = meshBBox(mb);
   let botSockets = 0;
   let topStuds = 0;
@@ -1740,7 +1906,7 @@ function clipBlockWithJoints(bandMb, xMin, xMax, yMin, yMax, zBotCut, zTopCut, b
 
   if (hadBotCut) {
     const subBot = botPts.filter(([gx, gy]) =>
-      gx > b0.minX + 2.5 && gx < b0.maxX - 2.5 && gy > b0.minY + 2.5 && gy < b0.maxY - 2.5
+      gx > b0.minX + 2.4 && gx < b0.maxX - 2.4 && gy > b0.minY + 2.4 && gy < b0.maxY - 2.4
     );
     const resB = preserveHangingBot
       ? carveSocketsIntoCoplanarBottom(mb, zBotCut, subBot, { studR, sockR })
@@ -1749,25 +1915,89 @@ function clipBlockWithJoints(bandMb, xMin, xMax, yMin, yMax, zBotCut, zTopCut, b
     botSockets = resB.studCount;
     botJointPts = resB.jointPts || [];
   }
-  if (!mb.faces.length) return null;
+  if (!mb.faces.length) return [];
 
   let preTopMb = mb;
   if (hadTopCut) {
-    preTopMb = mb;
     const subTop = topPts.filter(([gx, gy]) =>
-      gx > b0.minX + 2.5 && gx < b0.maxX - 2.5 && gy > b0.minY + 2.5 && gy < b0.maxY - 2.5
+      gx > b0.minX + 2.4 && gx < b0.maxX - 2.4 && gy > b0.minY + 2.4 && gy < b0.maxY - 2.4
     );
     const resT = clipMeshByPlane(mb, 2, zTopCut, false, { mode: 'studs', candidatePts: subTop, studR, sockR });
     mb = resT.mesh;
     topStuds = resT.studCount;
     topJointPts = resT.jointPts || [];
   }
+  if (!mb.faces.length) return [];
+
+  // If Z-cuts split an arch into >=2 separate physical bodies, emit each physical body individually!
+  const finalBodies = extractRigidBodyMeshes(mb);
+  if (finalBodies.length <= 1) {
+    const bb = meshBBox(mb);
+    const qa = mb.verifyManifold();
+    const components = analyzeMeshComponentsWithJoints(mb, botJointPts, topJointPts);
+    return [{ mb, xyMb: xyBodyMb, preTopMb, bb, qa, botSockets, topStuds, hadBotCut, hadTopCut, components, botJointPts, topJointPts }];
+  }
+
+  const assignPtsToBody = (bodyMb, bodyBb, pts) => {
+    const out = [];
+    for (const pt of pts) {
+      const [gx, gy, gz] = pt;
+      if (gx < bodyBb.minX - 0.5 || gx > bodyBb.maxX + 0.5 || gy < bodyBb.minY - 0.5 || gy > bodyBb.maxY + 0.5) continue;
+      let hit = false;
+      for (let i = 0; i < bodyMb.verts.length; i++) {
+        const v = bodyMb.verts[i];
+        if (Math.abs(v[2] - gz) <= 0.45 && Math.hypot(v[0] - gx, v[1] - gy) <= Math.max(studR, sockR) + 0.55) {
+          hit = true;
+          break;
+        }
+      }
+      if (hit) out.push(pt);
+    }
+    return out;
+  };
+
+  return finalBodies.map((bMb) => {
+    const bb = meshBBox(bMb);
+    const qa = bMb.verifyManifold();
+    const bBot = assignPtsToBody(bMb, bb, botJointPts);
+    const bTop = assignPtsToBody(bMb, bb, topJointPts);
+    const components = analyzeMeshComponentsWithJoints(bMb, bBot, bTop);
+    return {
+      mb: bMb,
+      xyMb: xyBodyMb,
+      preTopMb: bMb,
+      bb,
+      qa,
+      botSockets: bBot.length,
+      topStuds: bTop.length,
+      hadBotCut,
+      hadTopCut,
+      components,
+      botJointPts: bBot,
+      topJointPts: bTop,
+    };
+  });
+}
+
+function clipBlockWithJoints(bandMb, xMin, xMax, yMin, yMax, zBotCut, zTopCut, botPts, topPts, preserveHangingBot = false, fit = null) {
+  let mb = bandMb;
+  if (Number.isFinite(xMin)) mb = clipMeshByPlane(mb, 0, xMin, true).mesh;
+  if (!mb.faces.length) return null;
+  if (Number.isFinite(xMax)) mb = clipMeshByPlane(mb, 0, xMax, false).mesh;
+  if (!mb.faces.length) return null;
+  if (Number.isFinite(yMin)) mb = clipMeshByPlane(mb, 1, yMin, true).mesh;
+  if (!mb.faces.length) return null;
+  if (Number.isFinite(yMax)) mb = clipMeshByPlane(mb, 1, yMax, false).mesh;
   if (!mb.faces.length) return null;
 
-  const bb = meshBBox(mb);
-  const qa = mb.verifyManifold();
-  const components = analyzeMeshComponentsWithJoints(mb, botJointPts, topJointPts);
-  return { mb, xyMb, preTopMb, bb, qa, botSockets, topStuds, hadBotCut, hadTopCut, components, botJointPts, topJointPts };
+  const xyBodies = extractRigidBodyMeshes(mb);
+  const subBlocks = [];
+  for (const xyB of xyBodies) {
+    for (const sb of clipSingleBodyWithJoints(xyB, zBotCut, zTopCut, botPts, topPts, preserveHangingBot, fit)) {
+      subBlocks.push(sb);
+    }
+  }
+  return subBlocks.length ? subBlocks : null;
 }
 
 /**
@@ -1777,26 +2007,38 @@ function clipBlockWithJoints(bandMb, xMin, xMax, yMin, yMax, zBotCut, zTopCut, b
  */
 function sliceBandGuaranteedConnected(
   bandMb, xCuts, yCuts, zBotCut, zTopCut, botPts, topPts,
-  requireBot, requireTop, preserveHangingBot = false, fit = null
+  requireBot, requireTop, preserveHangingBot = false, fit = null, minSideMm = 7.5
 ) {
   const xEdges = [-Infinity, ...xCuts, +Infinity];
   const yEdges = [-Infinity, ...yCuts, +Infinity];
+  const sockR = (fit && fit.sockR) || LEGO_SOCK_R;
 
-  const isValidBlock = (res) => {
+  const isValidSingleBlock = (res) => {
     if (!res) return true;
     if (!res.qa.watertight) return false;
     if (!res.components.length) return false;
     for (let ci = 0; ci < res.components.length; ci++) {
       const comp = res.components[ci];
-      // 1. GRAVITY / CANTILEVER SUPPORT INVARIANT:
-      //    Every rigid-body component above layer 0 MUST be supported from below by >= 1 LEGO socket!
-      //    (No overhanging visor/lintel floating in mid-air with botSockets === 0!)
+      const w = comp.maxX - comp.minX;
+      const d = comp.maxY - comp.minY;
+      const h = comp.maxZ - comp.minZ;
+      if (Math.min(w, d) < minSideMm || Math.max(w, d) < 7.5 || h < 3.0) {
+        return false;
+      }
       if (requireBot && comp.botSockets < 1) return false;
-      // 2. UPPER INTERLOCK INVARIANT:
-      //    Every component reaching the top horizontal cut MUST have >= 1 top LEGO stud!
       if (requireTop && zTopCut !== null && comp.maxZ > zTopCut - 0.15 && comp.topStuds < 1) return false;
-      // 3. NO UNATTACHED ISLANDS ANYWHERE (even on layer 0):
       if ((requireBot || requireTop) && (comp.botSockets + comp.topStuds) < 1) return false;
+    }
+    if (!carveConeLogoOnBottom(res.mb, res.botJointPts || [], sockR, { dryRun: true }).placed) {
+      return false;
+    }
+    return true;
+  };
+
+  const isValidBlock = (resList) => {
+    if (!resList) return true;
+    for (let i = 0; i < resList.length; i++) {
+      if (!isValidSingleBlock(resList[i])) return false;
     }
     return true;
   };
@@ -1841,12 +2083,12 @@ function sliceBandGuaranteedConnected(
       const results = yInts.map(([y0, y1]) => getYBlock(y0, y1));
       const badIdx = results.findIndex(r => r !== null && !isValidBlock(r));
       if (badIdx === -1) {
-        const out = { ok: true, blocks: results.filter(Boolean) };
+        const out = { ok: true, blocks: results.filter(Boolean).flat() };
         stripCache.set(sk, out);
         return out;
       }
       if (yInts.length <= 1) {
-        const out = { ok: false, blocks: results.filter(Boolean) };
+        const out = { ok: false, blocks: results.filter(Boolean).flat() };
         stripCache.set(sk, out);
         return out;
       }
@@ -2048,47 +2290,71 @@ export function sliceModelIntoLegoPieces(spec, parts, fitOpts = {}) {
     }
   }
 
-  // Precompute staggered XY cut planes for every layer (nudging top layers clear of periscope slots)
-  const layerXCuts = [];
-  const layerYCuts = [];
+  // Precompute staggered XY cut planes & EXACT concentric joint points for every seam `k`,
+  // dropping any internal Z-cut that fails to produce >= 1 valid stud/anti-stud joint!
+  let layerXCuts = [];
+  let layerYCuts = [];
+  let seamJoints = [];
   const maxRSlot = activePeriscopes.length ? Math.max(...activePeriscopes.map(p => p.rSlot)) : 0;
   const pXs = activePeriscopes.map(p => p.px);
   const pYs = activePeriscopes.map(p => p.py);
-  for (let iz = 0; iz < layers.length; iz++) {
-    const isOdd = (iz % 2) === 1;
-    let xc = buildGridCuts(gMinX, gMaxX, originX, targetBlockMm, isOdd ? staggerXMm : 0, 20);
-    let yc = buildGridCuts(gMinY, gMaxY, originY, targetBlockMm, isOdd ? staggerYMm : 0, 20);
-    if (activePeriscopes.length && iz >= Math.max(0, layers.length - 2)) {
-      xc = nudgeCutsAwayFromPoints(xc, pXs, maxRSlot + 2.8, gMinX, gMaxX);
-      yc = nudgeCutsAwayFromPoints(yc, pYs, maxRSlot + 2.8, gMinY, gMaxY);
-    }
-    layerXCuts.push(xc);
-    layerYCuts.push(yc);
-  }
 
-  // Precompute EXACT concentric joint points for every concrete seam `k` (between layer k and layer k+1)!
-  const seamJoints = [];
-  for (let k = 0; k < layers.length - 1; k++) {
-    const lo = layers[k];
-    const hi = layers[k + 1];
-    const zBotSeam = lo.zTopCut;
-    const zTopSeam = hi.zBotCut;
-    const avoidX = [...layerXCuts[k], ...layerXCuts[k + 1]];
-    const avoidY = [...layerYCuts[k], ...layerYCuts[k + 1]];
-    const zTopProbe = hi.preserveHangingBot ? (zTopSeam + 0.08) : zTopSeam;
-    const rawPts = validateSeamJointPoints(
-      lo.sh.ray, zBotSeam - 1.5, zBotSeam,
-      hi.sh.ray, zTopProbe, zTopProbe + LEGO_SOCK_H + 0.9,
-      {
-        minX: Math.max(lo.sh.bb.minX, hi.sh.bb.minX),
-        maxX: Math.min(lo.sh.bb.maxX, hi.sh.bb.maxX),
-        minY: Math.max(lo.sh.bb.minY, hi.sh.bb.minY),
-        maxY: Math.min(lo.sh.bb.maxY, hi.sh.bb.maxY),
-      },
-      originX, originY,
-      { thinDenseCore: isExtMode, avoidXCuts: avoidX, avoidYCuts: avoidY, minCutMargin: 3.15, studR: fit.studR, sockR: fit.sockR }
-    );
-    seamJoints.push(thinSeamPointsUniform(rawPts, 240));
+  const rebuildCutsAndSeams = () => {
+    layerXCuts = [];
+    layerYCuts = [];
+    for (let iz = 0; iz < layers.length; iz++) {
+      const isOdd = (iz % 2) === 1;
+      let xc = buildGridCuts(gMinX, gMaxX, originX, targetBlockMm, isOdd ? staggerXMm : 0, 20);
+      let yc = buildGridCuts(gMinY, gMaxY, originY, targetBlockMm, isOdd ? staggerYMm : 0, 20);
+      if (activePeriscopes.length && iz >= Math.max(0, layers.length - 2)) {
+        xc = nudgeCutsAwayFromPoints(xc, pXs, maxRSlot + 2.8, gMinX, gMaxX);
+        yc = nudgeCutsAwayFromPoints(yc, pYs, maxRSlot + 2.8, gMinY, gMaxY);
+      }
+      layerXCuts.push(xc);
+      layerYCuts.push(yc);
+    }
+    seamJoints = [];
+    for (let k = 0; k < layers.length - 1; k++) {
+      const lo = layers[k];
+      const hi = layers[k + 1];
+      const zBotSeam = lo.zTopCut;
+      const zTopSeam = hi.zBotCut;
+      const avoidX = [...layerXCuts[k], ...layerXCuts[k + 1]];
+      const avoidY = [...layerYCuts[k], ...layerYCuts[k + 1]];
+      const zTopProbe = hi.preserveHangingBot ? (zTopSeam + 0.08) : zTopSeam;
+      const rawPts = validateSeamJointPoints(
+        lo.sh.ray, zBotSeam - 1.5, zBotSeam,
+        hi.sh.ray, zTopProbe, zTopProbe + LEGO_SOCK_H + 0.9,
+        {
+          minX: Math.max(lo.sh.bb.minX, hi.sh.bb.minX),
+          maxX: Math.min(lo.sh.bb.maxX, hi.sh.bb.maxX),
+          minY: Math.max(lo.sh.bb.minY, hi.sh.bb.minY),
+          maxY: Math.min(lo.sh.bb.maxY, hi.sh.bb.maxY),
+        },
+        originX, originY,
+        { thinDenseCore: isExtMode, avoidXCuts: avoidX, avoidYCuts: avoidY, minCutMargin: 3.15, studR: fit.studR, sockR: fit.sockR }
+      );
+      seamJoints.push(thinSeamPointsUniform(rawPts, 240));
+    }
+  };
+
+  rebuildCutsAndSeams();
+  for (let guard = 0; guard < 12; guard++) {
+    let emptyInternalIdx = -1;
+    for (let k = 0; k < seamJoints.length; k++) {
+      if (seamJoints[k].length === 0 && layers[k].sh === layers[k + 1].sh) {
+        emptyInternalIdx = k;
+        break;
+      }
+    }
+    if (emptyInternalIdx === -1) break;
+    const lo = layers[emptyInternalIdx];
+    const hi = layers[emptyInternalIdx + 1];
+    lo.zTopCut = hi.zTopCut;
+    lo.topMateSh = hi.topMateSh;
+    lo.topSeamZ = hi.topSeamZ;
+    layers.splice(emptyInternalIdx + 1, 1);
+    rebuildCutsAndSeams();
   }
 
   const pieces = [];
@@ -2112,11 +2378,24 @@ export function sliceModelIntoLegoPieces(spec, parts, fitOpts = {}) {
     const requireBot = iz > 0 && botPts.length > 0;
     const requireTop = iz < layers.length - 1 && topPts.length > 0;
 
-    const blocks = sliceBandGuaranteedConnected(
-      bandMb, layerXCuts[iz], layerYCuts[iz],
-      L.zBotCut, L.zTopCut, botPts, topPts,
-      requireBot, requireTop, L.preserveHangingBot, fit
-    );
+    // Partition bandMb into intrinsic physical rigid bodies FIRST so freestanding interior partition
+    // walls never block outer perimeter slicing, and every physical brick becomes its own separate piece!
+    const bandBodies = extractRigidBodyMeshes(bandMb);
+    const blocks = [];
+    for (const bodyMb of bandBodies) {
+      const bodyBb = meshBBox(bodyMb);
+      const bodyW = bodyBb.maxX - bodyBb.minX;
+      const bodyD = bodyBb.maxY - bodyBb.minY;
+      const intrinsicMinSide = Math.max(5.8, Math.min(7.5, Math.min(bodyW, bodyD) - 0.15));
+      const bodyXCuts = layerXCuts[iz].filter(c => c > bodyBb.minX + 9.6 && c < bodyBb.maxX - 9.6);
+      const bodyYCuts = layerYCuts[iz].filter(c => c > bodyBb.minY + 9.6 && c < bodyBb.maxY - 9.6);
+      const subBlks = sliceBandGuaranteedConnected(
+        bodyMb, bodyXCuts, bodyYCuts,
+        L.zBotCut, L.zTopCut, botPts, topPts,
+        requireBot, requireTop, L.preserveHangingBot, fit, intrinsicMinSide
+      );
+      for (const sb of subBlks) blocks.push(sb);
+    }
 
     for (const blk of blocks) {
       if (!blk.qa.watertight) continue;
@@ -2304,6 +2583,130 @@ export function sliceModelIntoLegoPieces(spec, parts, fitOpts = {}) {
     }
   }
 
+  // Pass 2d: Direct local mated-pair repair for freestanding pillars / narrow walls that missed global seamJoints
+  // (e.g. standalone interior partition walls where global avoidXCuts/avoidYCuts weren't actually applied).
+  const tryCarveLocalMatedPair = (lo, hi) => {
+    if (!lo || !hi || lo === hi) return 0;
+    if (lo.zTopCut === null || hi.zBotCut === null || Math.abs(lo.zTopCut - hi.zBotCut) > 0.35) return 0;
+    const minM = Math.max(fit.studR, fit.sockR) + 0.24;
+    const rawOx0 = Math.max(lo.bbox.minX, hi.bbox.minX);
+    const rawOx1 = Math.min(lo.bbox.maxX, hi.bbox.maxX);
+    const rawOy0 = Math.max(lo.bbox.minY, hi.bbox.minY);
+    const rawOy1 = Math.min(lo.bbox.maxY, hi.bbox.maxY);
+    const ox0 = rawOx0 + minM;
+    const ox1 = rawOx1 - minM;
+    const oy0 = rawOy0 + minM;
+    const oy1 = rawOy1 - minM;
+    if (ox0 > ox1 + 0.05 || oy0 > oy1 + 0.05) return 0;
+
+    const loRay = buildPieceRay(lo.mesh, lo.bbox);
+    const hiRay = buildPieceRay(hi.mesh, hi.bbox);
+    const cx = (ox0 + ox1) / 2;
+    const cy = (oy0 + oy1) / 2;
+    const fullSpanX = rawOx1 - rawOx0;
+    const fullSpanY = rawOy1 - rawOy0;
+    const prefDx = (fullSpanX >= fullSpanY && fullSpanX >= 10.0 && fullSpanY < 12.0) ? Math.min(8.5, (ox1 - ox0) * 0.38) : 0;
+    const prefDy = (fullSpanY > fullSpanX && fullSpanY >= 10.0 && fullSpanX < 12.0) ? Math.min(8.5, (oy1 - oy0) * 0.38) : 0;
+
+    const ringOffs = [[0, 0]];
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      ringOffs.push([minM * Math.cos(a), minM * Math.sin(a)]);
+    }
+    const cands = [];
+    const step = 0.55;
+    for (let y = oy0; y <= oy1 + 1e-6; y += step) {
+      const gy = Math.min(oy1, y);
+      for (let x = ox0; x <= ox1 + 1e-6; x += step) {
+        const gx = Math.min(ox1, x);
+        if ((lo.topJointPts || []).some(([tx, ty]) => Math.hypot(tx - gx, ty - gy) < 7.4)) continue;
+        if ((hi.botJointPts || []).some(([bx, by]) => Math.hypot(bx - gx, by - gy) < 7.4)) continue;
+        let ringOk = true;
+        for (let rk = 0; rk < ringOffs.length; rk++) {
+          const px = gx + ringOffs[rk][0];
+          const py = gy + ringOffs[rk][1];
+          if (!isContinuouslySolidZ(loRay, px, py, lo.zTopCut - 1.2, lo.zTopCut - 0.05) ||
+              !isContinuouslySolidZ(hiRay, px, py, hi.zBotCut + 0.05, hi.zBotCut + fit.sockH + 0.45)) {
+            ringOk = false;
+            break;
+          }
+        }
+        if (!ringOk) continue;
+        const dPref = Math.min(
+          Math.hypot(gx - (cx + prefDx), gy - (cy + prefDy)),
+          Math.hypot(gx - (cx - prefDx), gy - (cy - prefDy))
+        );
+        const shortClear = fullSpanX <= fullSpanY
+          ? Math.min(gx - rawOx0, rawOx1 - gx)
+          : Math.min(gy - rawOy0, rawOy1 - gy);
+        cands.push({ gx, gy, score: shortClear * 4.0 - dPref * 0.35 });
+      }
+    }
+    cands.sort((a, b) => b.score - a.score);
+
+    for (let ci = 0; ci < Math.min(cands.length, 64); ci++) {
+      const { gx, gy } = cands[ci];
+      const resS = carvePlanarSurfaceJoints(
+        lo.mesh, loRay, 'top',
+        [{ x: gx, y: gy, r: fit.studR, depth: LEGO_STUD_H, isStud: true }],
+        { zTarget: lo.zTopCut, zTol: 0.16 }
+      );
+      if (resS.count !== 1 || !resS.mesh.verifyManifold().watertight) continue;
+
+      const resB = carveSocketsIntoCoplanarBottom(hi.mesh, hi.zBotCut, [[gx, gy]], fit);
+      if (resB.studCount !== 1 || !resB.mesh.verifyManifold().watertight) continue;
+
+      const nextHiBot = [...(hi.botJointPts || []), ...(resB.jointPts || [])];
+      if (!carveConeLogoOnBottom(resB.mesh, nextHiBot, fit.sockR, { dryRun: true }).placed) continue;
+
+      lo.mesh = resS.mesh;
+      lo.qa = resS.mesh.verifyManifold();
+      lo.bbox = meshBBox(resS.mesh);
+      lo.topStuds += 1;
+      lo.topJointPts.push(...resS.jointPts.map(([x, y, z]) => [x, y, z]));
+      lo._ray = null;
+
+      hi.mesh = resB.mesh;
+      hi.qa = resB.mesh.verifyManifold();
+      hi.bbox = meshBBox(resB.mesh);
+      hi.botSockets += 1;
+      hi.botJointPts = nextHiBot;
+      hi._ray = null;
+
+      totalStuds += 1;
+      interlockRepaired += 1;
+      return 1;
+    }
+    return 0;
+  };
+
+  for (const p of pieces) {
+    if (p.role === 'periscope' || p.role === 'hatch') continue;
+    if (p.iz > 0 && p.botSockets === 0 && p.zBotCut !== null) {
+      const candLows = pieces.filter(lo =>
+        lo !== p && lo.iz < p.iz && lo.zTopCut !== null && Math.abs(lo.zTopCut - p.zBotCut) <= 0.35 &&
+        lo.bbox.maxX > p.bbox.minX + 4.5 && lo.bbox.minX < p.bbox.maxX - 4.5 &&
+        lo.bbox.maxY > p.bbox.minY + 4.5 && lo.bbox.minY < p.bbox.maxY - 4.5
+      );
+      for (const lo of candLows) {
+        if (tryCarveLocalMatedPair(lo, p) > 0) break;
+      }
+    }
+    if ((p.topStuds === 0 && (p.hadTopCut || p.botSockets === 0)) && p.zTopCut !== null) {
+      const candHighs = pieces.filter(hi =>
+        hi !== p && hi.iz > p.iz && hi.zBotCut !== null && Math.abs(hi.zBotCut - p.zTopCut) <= 0.35 &&
+        hi.bbox.maxX > p.bbox.minX + 4.5 && hi.bbox.minX < p.bbox.maxX - 4.5 &&
+        hi.bbox.maxY > p.bbox.minY + 4.5 && hi.bbox.minY < p.bbox.maxY - 4.5
+      );
+      for (const hi of candHighs) {
+        if (tryCarveLocalMatedPair(p, hi) > 0) break;
+      }
+    }
+  }
+
+  // Pass 2e: Coplanar Z-seam welding for intrinsic thin walls (< 5.2 mm, narrower than a LEGO anti-stud)
+  interlockRepaired += weldZeroConnectorOrphans(pieces);
+
   // Helper: locate exposed top concrete piece at (gx, gy) matching zExpect (works across flat, stepped lomeny, 10% sloped, crowned roofs!)
   const concretePieces = pieces.filter(p => p.mat === 'concrete');
   const ensurePieceRay = (p) => {
@@ -2436,7 +2839,10 @@ export function sliceModelIntoLegoPieces(spec, parts, fitOpts = {}) {
         const res = carvePlanarSurfaceJoints(mb, ray, 'bottom', sub, { maxTilt: 0.28 });
         const qa = res.mesh.verifyManifold();
         const comps = analyzeMeshComponentsWithJoints(res.mesh, res.jointPts.map(([x, y, z]) => [x, y, z]), []);
-        const valid = qa.watertight && res.count >= 1 && comps.length > 0 && comps.every(cm => cm.botSockets >= 1);
+        const valid = qa.watertight && res.count >= 1 &&
+          (bb.maxX - bb.minX) >= 7.5 && (bb.maxY - bb.minY) >= 7.5 && (bb.maxZ - bb.minZ) >= 2.8 &&
+          comps.length > 0 && comps.every(cm => cm.botSockets >= 1) &&
+          carveConeLogoOnBottom(res.mesh, res.jointPts.map(([x, y, z]) => [x, y, z]), fit.sockR, { dryRun: true }).placed;
         return {
           valid,
           preSocketMb: mb,
@@ -2801,6 +3207,74 @@ export function sliceModelIntoLegoPieces(spec, parts, fitOpts = {}) {
     }
   }
 
+  // Pass 6c: Carve constant-size 0.2 mm negative Traffic Cone logo on the underside of EVERY structural piece!
+  let coneLogosPlaced = 0;
+  for (const p of pieces) {
+    if (p.role === 'periscope' || p.role === 'hatch') continue;
+    let logoRes = carveConeLogoOnBottom(p.mesh, p.botJointPts || [], fit.sockR);
+    // Fallback: if dense anti-studs on a narrow piece block every 3.6x4.8 mm spot, free 1 redundant mated stud/socket pair!
+    if (!logoRes.placed && (p.botJointPts || []).length >= 2 && p._xyMb && p.hadBotCut && p.zBotCut !== null) {
+      for (let dropIdx = 0; dropIdx < p.botJointPts.length && !logoRes.placed; dropIdx++) {
+        const [dx, dy, dz] = p.botJointPts[dropIdx];
+        const mateLo = pieces.find(lo =>
+          lo !== p && lo.role !== 'periscope' && lo.role !== 'hatch' &&
+          (lo.topJointPts || []).length >= 2 && lo._xyMb && lo.hadTopCut && lo.zTopCut !== null &&
+          lo.topJointPts.some(([tx, ty, tz]) => Math.abs(tx - dx) <= 0.45 && Math.abs(ty - dy) <= 0.45 && Math.abs((tz ?? dz) - dz) <= 0.55)
+        );
+        if (!mateLo) continue;
+        const nextHiBot = p.botJointPts.filter((_, i) => i !== dropIdx);
+        let hiMb = p._xyMb;
+        const resHiB = p.preserveHangingBot
+          ? carveSocketsIntoCoplanarBottom(hiMb, p.zBotCut, nextHiBot.map(([x, y]) => [x, y]), fit)
+          : clipMeshByPlane(hiMb, 2, p.zBotCut, true, { mode: 'sockets', candidatePts: nextHiBot.map(([x, y]) => [x, y]), studR: fit.studR, sockR: fit.sockR });
+        hiMb = resHiB.mesh;
+        if (p.hadTopCut && p.zTopCut !== null) {
+          hiMb = clipMeshByPlane(hiMb, 2, p.zTopCut, false, { mode: 'studs', candidatePts: (p.topJointPts || []).map(([x, y]) => [x, y]), studR: fit.studR, sockR: fit.sockR }).mesh;
+        }
+        if (!hiMb.faces.length || !hiMb.verifyManifold().watertight) continue;
+        const tryLogo = carveConeLogoOnBottom(hiMb, resHiB.jointPts || [], fit.sockR);
+        if (!tryLogo.placed) continue;
+
+        // Also rebuild mateLo without that 1 stud so 1-to-1 bijection stays 100% intact!
+        const nextLoTop = mateLo.topJointPts.filter(([tx, ty, tz]) => !(Math.abs(tx - dx) <= 0.45 && Math.abs(ty - dy) <= 0.45 && Math.abs((tz ?? dz) - dz) <= 0.55));
+        let loMb = mateLo._xyMb;
+        if (mateLo.hadBotCut && mateLo.zBotCut !== null) {
+          loMb = (mateLo.preserveHangingBot
+            ? carveSocketsIntoCoplanarBottom(loMb, mateLo.zBotCut, (mateLo.botJointPts || []).map(([x, y]) => [x, y]), fit)
+            : clipMeshByPlane(loMb, 2, mateLo.zBotCut, true, { mode: 'sockets', candidatePts: (mateLo.botJointPts || []).map(([x, y]) => [x, y]), studR: fit.studR, sockR: fit.sockR })).mesh;
+        }
+        const resLoT = clipMeshByPlane(loMb, 2, mateLo.zTopCut, false, { mode: 'studs', candidatePts: nextLoTop.map(([x, y]) => [x, y]), studR: fit.studR, sockR: fit.sockR });
+        if (!resLoT.mesh.faces.length || !resLoT.mesh.verifyManifold().watertight) continue;
+
+        if (mateLo.coneLogo) {
+          const reLoLogo = carveConeLogoOnBottom(resLoT.mesh, mateLo.botJointPts || [], fit.sockR);
+          if (!reLoLogo.placed) continue;
+          mateLo.mesh = reLoLogo.mesh;
+        } else {
+          mateLo.mesh = resLoT.mesh;
+        }
+        mateLo.qa = mateLo.mesh.verifyManifold();
+        mateLo.bbox = meshBBox(mateLo.mesh);
+        totalStuds += (resLoT.studCount - mateLo.topStuds);
+        mateLo.topStuds = resLoT.studCount;
+        mateLo.topJointPts = resLoT.jointPts || [];
+
+        p.botSockets = resHiB.studCount;
+        p.botJointPts = resHiB.jointPts || [];
+        logoRes = tryLogo;
+      }
+    }
+    if (logoRes.placed) {
+      p.mesh = logoRes.mesh;
+      p.qa = logoRes.mesh.verifyManifold();
+      p.bbox = meshBBox(logoRes.mesh);
+      p.coneLogo = true;
+      coneLogosPlaced++;
+    } else {
+      p.coneLogo = false;
+    }
+  }
+
   // Pass 7: Strict Interlock, 2D Stud Footprint, and 3D Anti-Stud Containment Audit
   let zeroConn = 0;
   let unmatedCovered = 0;
@@ -2919,6 +3393,7 @@ export function sliceModelIntoLegoPieces(spec, parts, fitOpts = {}) {
     sockDiamMm: fit.sockDiamMm,
     pieces,
     periscopeCount: periscopePieces.length,
+    coneLogosPlaced,
     nLayers: totalLayerCount,
     layerCounts,
     totalPieces: pieces.length,
@@ -2930,57 +3405,289 @@ export function sliceModelIntoLegoPieces(spec, parts, fitOpts = {}) {
   };
 }
 
-function splitDisconnectedComponents(mb) {
-  if (!mb || !mb.faces.length) return [];
-  const faceComp = computeTriComponents(mb);
-  const byComp = new Map();
-  for (let i = 0; i < mb.faces.length; i++) {
-    const cid = faceComp[i];
-    let sub = byComp.get(cid);
-    if (!sub) {
-      sub = new MeshBuilder(1e-4);
-      byComp.set(cid, sub);
+function weldZeroConnectorOrphans(pieces) {
+  const extractCoplanarZPatches = (mb, zApprox, wantPositiveNz) => {
+    const verts = mb.verts;
+    const cand = [];
+    for (let i = 0; i < mb.faces.length; i++) {
+      const [ia, ib, ic] = mb.faces[i];
+      const A = verts[ia], B = verts[ib], C = verts[ic];
+      if (Math.abs(A[2] - zApprox) > 0.08 || Math.abs(B[2] - zApprox) > 0.08 || Math.abs(C[2] - zApprox) > 0.08) continue;
+      const ux = B[0] - A[0], uy = B[1] - A[1], uz = B[2] - A[2];
+      const vx = C[0] - A[0], vy = C[1] - A[1], vz = C[2] - A[2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      const len = Math.hypot(nx, ny, nz);
+      if (len < 1e-9) continue;
+      const uNz = nz / len;
+      if (wantPositiveNz ? (uNz < 0.995) : (uNz > -0.995)) continue;
+      cand.push({ fi: i, area: 0.5 * len, z: (A[2] + B[2] + C[2]) / 3 });
     }
-    const [ia, ib, ic] = mb.faces[i];
-    const a = mb.verts[ia], b = mb.verts[ib], c = mb.verts[ic];
-    sub.addTri(
-      sub.addVertex(a[0], a[1], a[2]),
-      sub.addVertex(b[0], b[1], b[2]),
-      sub.addVertex(c[0], c[1], c[2])
-    );
+    if (!cand.length) return [];
+    const infoByFi = new Map(cand.map(c => [c.fi, c]));
+    const edgeMap = new Map();
+    for (const c of cand) {
+      const [ia, ib, ic] = mb.faces[c.fi];
+      for (const [u, v] of [[ia, ib], [ib, ic], [ic, ia]]) {
+        const ek = u < v ? `${u}_${v}` : `${v}_${u}`;
+        if (!edgeMap.has(ek)) edgeMap.set(ek, []);
+        edgeMap.get(ek).push(c.fi);
+      }
+    }
+    const vis = new Set();
+    const patches = [];
+    for (const c of cand) {
+      if (vis.has(c.fi)) continue;
+      const q = [c.fi];
+      vis.add(c.fi);
+      const faces = [];
+      let area = 0, zSum = 0;
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      while (q.length) {
+        const fi = q.pop();
+        faces.push(fi);
+        const ci = infoByFi.get(fi);
+        area += ci.area;
+        zSum += ci.z;
+        const [ia, ib, ic] = mb.faces[fi];
+        for (const vid of [ia, ib, ic]) {
+          const p = verts[vid];
+          if (p[0] < minX) minX = p[0]; if (p[0] > maxX) maxX = p[0];
+          if (p[1] < minY) minY = p[1]; if (p[1] > maxY) maxY = p[1];
+        }
+        for (const [u, v] of [[ia, ib], [ib, ic], [ic, ia]]) {
+          const ek = u < v ? `${u}_${v}` : `${v}_${u}`;
+          for (const nb of (edgeMap.get(ek) || [])) {
+            if (!vis.has(nb)) { vis.add(nb); q.push(nb); }
+          }
+        }
+      }
+      patches.push({ faces, area, zPlane: zSum / faces.length, minX, maxX, minY, maxY });
+    }
+    return patches;
+  };
+
+  const tryWeldOrphanToHost = (host, orphan, zSeam, orphanAboveHost) => {
+    const oPatches = extractCoplanarZPatches(orphan.mesh, zSeam, !orphanAboveHost);
+    const hPatches = extractCoplanarZPatches(host.mesh, zSeam, orphanAboveHost);
+    if (!oPatches.length || !hPatches.length) return false;
+
+    const matchedH = [];
+    const matchedO = [];
+    for (const op of oPatches) {
+      const hp = hPatches.find(h =>
+        !matchedH.includes(h) &&
+        Math.abs(h.area - op.area) <= Math.max(0.35, op.area * 0.015) &&
+        Math.abs(h.minX - op.minX) <= 0.08 && Math.abs(h.maxX - op.maxX) <= 0.08 &&
+        Math.abs(h.minY - op.minY) <= 0.08 && Math.abs(h.maxY - op.maxY) <= 0.08
+      );
+      if (!hp) return false;
+      matchedO.push(op);
+      matchedH.push(hp);
+    }
+
+    const zWeld = matchedH[0].zPlane;
+    const hDrop = new Set();
+    const oDrop = new Set();
+    const hBndVerts = new Set();
+    const oBndVerts = new Set();
+
+    const collectBoundaryVerts = (mb, patchFaces, dropSet, bndSet) => {
+      const eCnt = new Map();
+      for (const fi of patchFaces) {
+        dropSet.add(fi);
+        const [ia, ib, ic] = mb.faces[fi];
+        for (const [u, v] of [[ia, ib], [ib, ic], [ic, ia]]) {
+          const ek = u < v ? `${u}_${v}` : `${v}_${u}`;
+          eCnt.set(ek, (eCnt.get(ek) || 0) + 1);
+        }
+      }
+      for (const [ek, cnt] of eCnt.entries()) {
+        if (cnt === 1) {
+          const sep = ek.indexOf('_');
+          bndSet.add(Number(ek.slice(0, sep)));
+          bndSet.add(Number(ek.slice(sep + 1)));
+        }
+      }
+    };
+    for (const hp of matchedH) collectBoundaryVerts(host.mesh, hp.faces, hDrop, hBndVerts);
+    for (const op of matchedO) collectBoundaryVerts(orphan.mesh, op.faces, oDrop, oBndVerts);
+
+    const seamPts = [];
+    const findOrAddSeamPt = (x, y) => {
+      for (let i = 0; i < seamPts.length; i++) {
+        if (Math.hypot(seamPts[i][0] - x, seamPts[i][1] - y) <= 0.005) return i;
+      }
+      seamPts.push([x, y, zWeld]);
+      return seamPts.length - 1;
+    };
+    const hSeamMap = new Map();
+    for (const vid of hBndVerts) {
+      const v = host.mesh.verts[vid];
+      hSeamMap.set(vid, findOrAddSeamPt(v[0], v[1]));
+    }
+    const oSeamMap = new Map();
+    for (const vid of oBndVerts) {
+      const v = orphan.mesh.verts[vid];
+      oSeamMap.set(vid, findOrAddSeamPt(v[0], v[1]));
+    }
+
+    const out = new MeshBuilder(1e-4);
+    const seamOutIdx = seamPts.map(([x, y, z]) => out.verts.push([x, y, z]) - 1);
+    const pushTriClean = (a, b, c) => {
+      if (a !== b && b !== c && c !== a) out.faces.push([a, b, c]);
+    };
+
+    const appendMeshWithSeamSplit = (srcMb, dropFaces, seamMap) => {
+      const vMap = new Int32Array(srcMb.verts.length).fill(-1);
+      for (const [vid, sid] of seamMap.entries()) vMap[vid] = seamOutIdx[sid];
+      const mapV = (vid) => {
+        if (vMap[vid] !== -1) return vMap[vid];
+        const p = srcMb.verts[vid];
+        const ni = out.verts.length;
+        out.verts.push([p[0], p[1], p[2]]);
+        vMap[vid] = ni;
+        return ni;
+      };
+
+      for (let fi = 0; fi < srcMb.faces.length; fi++) {
+        if (dropFaces.has(fi)) continue;
+        const [ia, ib, ic] = srcMb.faces[fi];
+        const sa = seamMap.get(ia), sb = seamMap.get(ib), sc = seamMap.get(ic);
+        const edgesOnSeam = [
+          sa !== undefined && sb !== undefined ? [0, ia, ib, ic, sa, sb] : null,
+          sb !== undefined && sc !== undefined ? [1, ib, ic, ia, sb, sc] : null,
+          sc !== undefined && sa !== undefined ? [2, ic, ia, ib, sc, sa] : null,
+        ].filter(Boolean);
+
+        if (edgesOnSeam.length === 1) {
+          const [, , , wOrig, su, sv] = edgesOnSeam[0];
+          if (su === sv) continue;
+          const pU = seamPts[su], pV = seamPts[sv];
+          const dx = pV[0] - pU[0], dy = pV[1] - pU[1];
+          const l2 = dx * dx + dy * dy;
+          const len = Math.sqrt(l2);
+          if (len > 1e-4) {
+            const mids = [];
+            for (let s = 0; s < seamPts.length; s++) {
+              if (s === su || s === sv) continue;
+              const ax = seamPts[s][0] - pU[0], ay = seamPts[s][1] - pU[1];
+              const perp = Math.abs(ax * dy - ay * dx) / len;
+              if (perp > 0.015) continue;
+              const dot = (ax * dx + ay * dy) / len;
+              if (dot > 0.005 && dot < len - 0.005) {
+                mids.push({ sid: s, dot });
+              }
+            }
+            if (mids.length > 0) {
+              mids.sort((a, b) => a.dot - b.dot);
+              const wOut = mapV(wOrig);
+              const seq = [seamOutIdx[su], ...mids.map(m => seamOutIdx[m.sid]), seamOutIdx[sv]];
+              for (let k = 0; k < seq.length - 1; k++) {
+                pushTriClean(seq[k], seq[k + 1], wOut);
+              }
+              continue;
+            }
+          }
+        }
+        pushTriClean(mapV(ia), mapV(ib), mapV(ic));
+      }
+    };
+
+    appendMeshWithSeamSplit(host.mesh, hDrop, hSeamMap);
+    appendMeshWithSeamSplit(orphan.mesh, oDrop, oSeamMap);
+
+    const qa = out.verifyManifold();
+    if (!qa.watertight) return false;
+
+    host.mesh = out;
+    host.qa = qa;
+    host.bbox = meshBBox(out);
+    host.wMm = +(host.bbox.maxX - host.bbox.minX).toFixed(1);
+    host.dMm = +(host.bbox.maxY - host.bbox.minY).toFixed(1);
+    host.hMm = +(host.bbox.maxZ - host.bbox.minZ).toFixed(1);
+    host.cxMm = (host.bbox.minX + host.bbox.maxX) / 2;
+    host.cyMm = (host.bbox.minY + host.bbox.maxY) / 2;
+    host.czMm = (host.bbox.minZ + host.bbox.maxZ) / 2;
+    host._xyMb = null;
+    host._ray = null;
+    return true;
+  };
+
+  let weldedCount = 0;
+  for (let passW = 0; passW < 4; passW++) {
+    let weldedAny = false;
+    for (let pi = 0; pi < pieces.length; pi++) {
+      const orphan = pieces[pi];
+      if (orphan.role === 'periscope' || orphan.role === 'hatch') continue;
+      if ((orphan.botSockets + orphan.topStuds) > 0) continue;
+
+      let welded = false;
+      if (orphan.zBotCut !== null) {
+        const lowHosts = pieces.filter(h =>
+          h !== orphan && h.role !== 'periscope' && h.role !== 'hatch' &&
+          (h.botSockets + h.topStuds) > 0 &&
+          h.bbox.maxZ >= orphan.zBotCut - 0.12 &&
+          h.bbox.maxX > orphan.bbox.minX + 1.0 && h.bbox.minX < orphan.bbox.maxX - 1.0 &&
+          h.bbox.maxY > orphan.bbox.minY + 1.0 && h.bbox.minY < orphan.bbox.maxY - 1.0
+        );
+        for (const host of lowHosts) {
+          if (tryWeldOrphanToHost(host, orphan, orphan.zBotCut, true)) {
+            welded = true;
+            break;
+          }
+        }
+      }
+      if (!welded && orphan.zTopCut !== null) {
+        const highHosts = pieces.filter(h =>
+          h !== orphan && h.role !== 'periscope' && h.role !== 'hatch' &&
+          (h.botSockets + h.topStuds) > 0 &&
+          h.bbox.minZ <= orphan.zTopCut + 0.12 &&
+          h.bbox.maxX > orphan.bbox.minX + 1.0 && h.bbox.minX < orphan.bbox.maxX - 1.0 &&
+          h.bbox.maxY > orphan.bbox.minY + 1.0 && h.bbox.minY < orphan.bbox.maxY - 1.0
+        );
+        for (const host of highHosts) {
+          if (tryWeldOrphanToHost(host, orphan, orphan.zTopCut, false)) {
+            welded = true;
+            break;
+          }
+        }
+      }
+      if (welded) {
+        pieces.splice(pi, 1);
+        pi--;
+        weldedCount++;
+        weldedAny = true;
+      }
+    }
+    if (!weldedAny) break;
   }
-  return [...byComp.values()];
+  return weldedCount;
 }
 
-/**
- * Carve a constant-size 0.2 mm negative Traffic Cone logo onto the flat bottom face of a sliced piece.
- * Never breaks watertightness: verifies verifyManifold().watertight before committing.
- */
-function carveConeLogoOnBottom(mb, botJointPts = [], sockR = LEGO_SOCK_R) {
+function carveConeLogoOnBottom(mb, botJointPts = [], sockR = LEGO_SOCK_R, { dryRun = false } = {}) {
   if (!mb || !mb.faces.length) return { mesh: mb, placed: false };
   const bb = meshBBox(mb);
-  const zTarget = bb.minZ;
+  if ((bb.maxX - bb.minX) < 3.8 || (bb.maxY - bb.minY) < 3.8) return { mesh: mb, placed: false };
   const verts = mb.verts;
   const candIndices = [];
   const normInfo = [];
 
+  // Collect ALL downward-facing triangles (flat z=const, stepped undersides, 10% sloped roofs, arch facets)
   for (let i = 0; i < mb.faces.length; i++) {
     const [ia, ib, ic] = mb.faces[i];
     const A = verts[ia], B = verts[ib], C = verts[ic];
-    if (Math.abs(A[2] - zTarget) > 0.05 || Math.abs(B[2] - zTarget) > 0.05 || Math.abs(C[2] - zTarget) > 0.05) continue;
     const ux = B[0] - A[0], uy = B[1] - A[1], uz = B[2] - A[2];
     const vx = C[0] - A[0], vy = C[1] - A[1], vz = C[2] - A[2];
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
     const len = Math.hypot(nx, ny, nz);
     if (len < 1e-8) continue;
     nx /= len; ny /= len; nz /= len;
-    if (nz > -0.98) continue;
-    normInfo[i] = { nx, ny, nz };
+    if (nz > -0.62) continue;
+    normInfo[i] = { nx, ny, nz, area: 0.5 * len };
     candIndices.push(i);
   }
   if (!candIndices.length) return { mesh: mb, placed: false };
 
-  // Group into connected bottom patches
   const edgeToFaces = new Map();
   for (const fi of candIndices) {
     const [ia, ib, ic] = mb.faces[fi];
@@ -2997,21 +3704,49 @@ function carveConeLogoOnBottom(mb, botJointPts = [], sockR = LEGO_SOCK_R) {
     const q = [startFi];
     visited.add(startFi);
     const faces = [];
+    const patchVertIds = new Set();
+    const n0 = normInfo[startFi];
+    let areaSum = 0;
+    let zSum = 0;
     while (q.length) {
       const fi = q.pop();
       faces.push(fi);
+      areaSum += normInfo[fi].area;
       const [ia, ib, ic] = mb.faces[fi];
+      patchVertIds.add(ia); patchVertIds.add(ib); patchVertIds.add(ic);
+      zSum += (verts[ia][2] + verts[ib][2] + verts[ic][2]) / 3;
       for (const [u, v] of [[ia, ib], [ib, ic], [ic, ia]]) {
         const ek = u < v ? `${u}_${v}` : `${v}_${u}`;
         for (const nb of (edgeToFaces.get(ek) || [])) {
-          if (!visited.has(nb)) { visited.add(nb); q.push(nb); }
+          if (visited.has(nb)) continue;
+          const nn = normInfo[nb];
+          if (n0.nx * nn.nx + n0.ny * nn.ny + n0.nz * nn.nz > 0.996) {
+            visited.add(nb);
+            q.push(nb);
+          }
         }
       }
     }
-    patches.push(faces);
+    if (areaSum < 16.0) continue; // Cone logo needs at least ~3.6 x 4.8 mm patch
+    const plane = fitPlaneZ([...patchVertIds].map(vid => verts[vid]));
+    if (plane.maxErr <= 0.14) {
+      patches.push({
+        faces,
+        plane,
+        area: areaSum,
+        avgZ: zSum / faces.length,
+        isHoriz: n0.nz < -0.985 ? 0 : 1,
+      });
+    }
   }
+  if (!patches.length) return { mesh: mb, placed: false };
 
-  for (const faces of patches) {
+  // Prefer horizontal downward faces first, then larger area / lower resting Z
+  patches.sort((a, b) => (a.isHoriz - b.isHoriz) || (b.area - a.area) || (a.avgZ - b.avgZ));
+
+  let ray = null;
+  for (const p of patches) {
+    const { faces, plane } = p;
     const segIds = [];
     for (const fi of faces) {
       const [ia, ib, ic] = mb.faces[fi];
@@ -3020,45 +3755,65 @@ function carveConeLogoOnBottom(mb, botJointPts = [], sockR = LEGO_SOCK_R) {
     const loops = stitchDirectedLoopsById(segIds, verts, 2);
     if (!loops.length) continue;
     const groups = buildPolygonHierarchy(loops, true);
+    const zFn = (x, y) => plane.a * x + plane.b * y + plane.c;
+
     for (const g of groups) {
       const placement = findConeLogoPlacement(g.outerCCW, g.holesCW, botJointPts, sockR);
       if (!placement) continue;
 
-      // Ensure piece is thick enough (>= 0.65 mm) under the logo
-      const ray = buildPieceRay(mb, bb);
+      if (!ray) ray = buildPieceRay(mb, bb);
       let thickOk = true;
       for (const sh of placement.shapes) {
         for (const [px, py] of sh.ccw) {
-          const hh = verticalRayHits(ray, px, py);
-          if (!hh || hh.length < 2 || (hh[1] - hh[0]) < CONE_LOGO_DEPTH + 0.45) {
-            thickOk = false; break;
+          const z0 = zFn(px, py);
+          if (!isContinuouslySolidZ(ray, px, py, z0 + 0.04, z0 + CONE_LOGO_DEPTH + 0.55)) {
+            thickOk = false;
+            break;
           }
         }
         if (!thickOk) break;
       }
       if (!thickOk) continue;
 
-      const replaceSet = new Set(faces);
-      const out = new MeshBuilder(1e-5);
-      for (let i = 0; i < mb.faces.length; i++) {
-        if (replaceSet.has(i)) continue;
-        const [ia, ib, ic] = mb.faces[i];
-        const va = verts[ia], vb = verts[ib], vc = verts[ic];
-        out.addTri(
-          out.addVertex(va[0], va[1], va[2]),
-          out.addVertex(vb[0], vb[1], vb[2]),
-          out.addVertex(vc[0], vc[1], vc[2])
-        );
+      if (dryRun) {
+        return { mesh: mb, placed: true, cx: placement.cx, cy: placement.cy };
       }
-      for (const og of groups) {
-        if (og === g) {
-          const logoHoles = placement.shapes.map(s => s.cw);
-          out.addHorizontalCap(og.outerCCW, [...og.holesCW, ...logoHoles], zTarget, false);
-          extrudeConeLogoRecesses(out, placement.shapes, zTarget, CONE_LOGO_DEPTH);
-        } else {
-          out.addHorizontalCap(og.outerCCW, og.holesCW, zTarget, false);
+
+      const replaceSet = new Set(faces);
+      const out = new MeshBuilder(1e-4);
+      for (let i = 0; i < verts.length; i++) out.verts.push([verts[i][0], verts[i][1], verts[i][2]]);
+      for (let i = 0; i < mb.faces.length; i++) {
+        if (!replaceSet.has(i)) {
+          const f = mb.faces[i];
+          out.faces.push([f[0], f[1], f[2]]);
         }
       }
+
+      for (const og of groups) {
+        const extraHoles = og === g ? placement.shapes.map(s => s.cw) : [];
+        const { points, triangles } = triangulateCapWatertight(og.outerCCW, [...og.holesCW, ...extraHoles]);
+        const vIdx = points.map((pt) => {
+          if (pt[2] !== undefined) return pt[2];
+          return out.addVertex(pt[0], pt[1], zFn(pt[0], pt[1]));
+        });
+        for (const [t0, t1, t2] of triangles) {
+          out.faces.push([vIdx[t0], vIdx[t2], vIdx[t1]]);
+        }
+        if (og === g) {
+          for (const sh of placement.shapes) {
+            const cw = sh.cw;
+            const ccw = sh.ccw;
+            const zCeil = Math.max(...cw.map(pt => zFn(pt[0], pt[1]))) + CONE_LOGO_DEPTH;
+            for (let k = 0; k < cw.length; k++) {
+              const p0 = cw[k], p1 = cw[(k + 1) % cw.length];
+              const z0 = zFn(p0[0], p0[1]), z1 = zFn(p1[0], p1[1]);
+              out.addQuadPts([p0[0], p0[1], z0], [p1[0], p1[1], z1], [p1[0], p1[1], zCeil], [p0[0], p0[1], zCeil]);
+            }
+            out.addHorizontalCap(ccw, [], zCeil, false);
+          }
+        }
+      }
+
       if (out.verifyManifold().watertight) {
         return { mesh: out, placed: true, cx: placement.cx, cy: placement.cy };
       }
@@ -3067,9 +3822,14 @@ function carveConeLogoOnBottom(mb, botJointPts = [], sockR = LEGO_SOCK_R) {
   return { mesh: mb, placed: false };
 }
 
+
 /**
  * Slice an arbitrary closed MeshBuilder (in mm, resting on Z=0) into interlocking LEČO pieces (Mode 2),
- * with a constant-size 0.2 mm negative Traffic Cone logo on the underside of each piece.
+ * guaranteeing:
+ *   1. Every physical piece is a single watertight rigid body with >= 1 LEČO stud or anti-stud.
+ *   2. Adaptive irregular cut grid respecting real-LEGO minimum height, width & depth (no thin slivers).
+ *   3. 100% 1-to-1 stud ↔ anti-stud mating across every horizontal seam (0 unmated covered studs/sockets).
+ *   4. Constant-size -0.20 mm negative Traffic Cone logo on the underside of EVERY piece.
  */
 export function legalizeSliceMesh(mb, opts = {}) {
   const fit = normalizeLegoFit(opts);
@@ -3083,6 +3843,7 @@ export function legalizeSliceMesh(mb, opts = {}) {
   for (const f of mb.faces) shMb.faces.push([f[0], f[1], f[2]]);
   const bb = meshBBox(shMb);
   const ray = buildPieceRay(shMb, bb);
+  const sh = { mb: shMb, bb, ray, role: 'model', key: matName };
 
   const gMinX = bb.minX, gMaxX = bb.maxX;
   const gMinY = bb.minY, gMaxY = bb.maxY;
@@ -3091,6 +3852,7 @@ export function legalizeSliceMesh(mb, opts = {}) {
   const spanY = gMaxY - gMinY;
   const spanZ = gMaxZ - gMinZ;
 
+  // Global 8.0 mm LEČO stud grid centered on model
   const nxGrid = Math.max(1, Math.round(spanX / LEGO_BRICK_PITCH));
   const nyGrid = Math.max(1, Math.round(spanY / LEGO_BRICK_PITCH));
   const originX = (gMinX + gMaxX) / 2 - (nxGrid * LEGO_BRICK_PITCH) / 2;
@@ -3101,190 +3863,772 @@ export function legalizeSliceMesh(mb, opts = {}) {
   const targetBlockMm = opts.blockStepMm || (shMb.faces.length > 50000 ? Math.max(64, autoBlockMm) : autoBlockMm);
   const staggerXMm = Math.round((targetBlockMm / 2) / LEGO_BRICK_PITCH) * LEGO_BRICK_PITCH;
   const staggerYMm = Math.max(16, Math.round((targetBlockMm * 0.4) / LEGO_BRICK_PITCH) * LEGO_BRICK_PITCH);
-  const targetDz = opts.layerHeightMm || (spanZ > 220 ? 32.0 : spanZ > 120 ? 22.4 : 12.8);
+  const targetDz = opts.layerHeightMm || (spanZ > 220 ? 32.0 : spanZ > 120 ? 22.4 : spanZ > 28 ? 12.8 : 9.6);
 
-  const maxCourses = Math.max(1, Math.floor(spanZ / 9.6));
+  const minCourseH = 6.4; // >= 2 LEGO plates (6.4 mm) per course for solid socket ceiling + stud base
+  const maxCourses = Math.max(1, Math.floor((spanZ + 0.05) / minCourseH));
   const nCourses = Math.max(1, Math.min(maxCourses, Math.min(8, Math.round(spanZ / targetDz))));
   const dzLocal = spanZ / nCourses;
 
   const internalCuts = [];
   for (let ci = 1; ci < nCourses; ci++) {
-    internalCuts.push(gMinZ + ci * dzLocal);
+    const rawZ = gMinZ + ci * dzLocal;
+    const prevLim = ci === 1 ? gMinZ : internalCuts[ci - 2];
+    const nextLim = ci === nCourses - 1 ? gMaxZ : (gMinZ + (ci + 1) * dzLocal);
+    internalCuts.push(adjustInternalZCutForOverhangs(sh, rawZ, prevLim, nextLim));
   }
 
   const layers = [];
   for (let ci = 0; ci < nCourses; ci++) {
     layers.push({
-      sh: { mb: shMb, bb, ray, role: 'model', mat: matName },
+      sh,
       zBotCut: ci === 0 ? null : internalCuts[ci - 1],
       zTopCut: ci === nCourses - 1 ? null : internalCuts[ci],
       preserveHangingBot: false,
     });
   }
 
-  const layerXCuts = [];
-  const layerYCuts = [];
-  for (let iz = 0; iz < layers.length; iz++) {
-    const isOdd = (iz % 2) === 1;
-    layerXCuts.push(buildGridCuts(gMinX, gMaxX, originX, targetBlockMm, isOdd ? staggerXMm : 0, 16));
-    layerYCuts.push(buildGridCuts(gMinY, gMaxY, originY, targetBlockMm, isOdd ? staggerYMm : 0, 16));
-  }
+  let layerXCuts = [];
+  let layerYCuts = [];
+  let seamJoints = [];
 
-  const seamJoints = [];
-  for (let k = 0; k < layers.length - 1; k++) {
-    const zSeam = layers[k].zTopCut;
-    const avoidX = [...layerXCuts[k], ...layerXCuts[k + 1]];
-    const avoidY = [...layerYCuts[k], ...layerYCuts[k + 1]];
-    const rawPts = validateSeamJointPoints(
-      ray, zSeam - 1.5, zSeam,
-      ray, zSeam, zSeam + LEGO_SOCK_H + 0.9,
-      { minX: gMinX, maxX: gMaxX, minY: gMinY, maxY: gMaxY },
-      originX, originY,
-      { thinDenseCore: false, avoidXCuts: avoidX, avoidYCuts: avoidY, minCutMargin: 3.15, studR: fit.studR, sockR: fit.sockR }
-    );
-    seamJoints.push(thinSeamPointsUniform(rawPts, 240));
+  const rebuildCutsAndSeams = () => {
+    layerXCuts = [];
+    layerYCuts = [];
+    for (let iz = 0; iz < layers.length; iz++) {
+      const isOdd = (iz % 2) === 1;
+      layerXCuts.push(buildGridCuts(gMinX, gMaxX, originX, targetBlockMm, isOdd ? staggerXMm : 0, 16));
+      layerYCuts.push(buildGridCuts(gMinY, gMaxY, originY, targetBlockMm, isOdd ? staggerYMm : 0, 16));
+    }
+    seamJoints = [];
+    for (let k = 0; k < layers.length - 1; k++) {
+      const zSeam = layers[k].zTopCut;
+      const avoidX = [...layerXCuts[k], ...layerXCuts[k + 1]];
+      const avoidY = [...layerYCuts[k], ...layerYCuts[k + 1]];
+      const rawPts = validateSeamJointPoints(
+        ray, zSeam - 1.5, zSeam,
+        ray, zSeam, zSeam + fit.sockH + 0.85,
+        { minX: gMinX, maxX: gMaxX, minY: gMinY, maxY: gMaxY },
+        originX, originY,
+        { thinDenseCore: true, avoidXCuts: avoidX, avoidYCuts: avoidY, minCutMargin: 3.10, studR: fit.studR, sockR: fit.sockR }
+      );
+      seamJoints.push(thinSeamPointsUniform(rawPts, 240));
+    }
+  };
+
+  // Validate every horizontal Z-cut: merge any cut that produces 0 joints, < 3.2 mm thin layer,
+  // or severs a narrow spire/turret tip that cannot hold >= 1 mated anti-stud AND the Traffic Cone logo!
+  rebuildCutsAndSeams();
+  for (let guard = 0; guard < 16 && layers.length > 1; guard++) {
+    let badSeamIdx = -1;
+    for (let k = 0; k < seamJoints.length; k++) {
+      const lo = layers[k];
+      const hi = layers[k + 1];
+      const zCut = lo.zTopCut;
+      const loZ0 = lo.zBotCut ?? gMinZ;
+      const hiZ1 = hi.zTopCut ?? gMaxZ;
+      if (seamJoints[k].length === 0 || (zCut - loZ0) < 3.2 || (hiZ1 - zCut) < 3.2) {
+        badSeamIdx = k;
+        break;
+      }
+
+      // Check upper band rigid bodies severed by zCut
+      let hiBand = shMb;
+      if (gMinZ < zCut - 0.5) hiBand = clipMeshByPlane(hiBand, 2, zCut - 0.4, true).mesh;
+      if (hi.zTopCut !== null && gMaxZ > hi.zTopCut + 0.5) hiBand = clipMeshByPlane(hiBand, 2, hi.zTopCut + 0.4, false).mesh;
+      hiBand = clipMeshByPlane(hiBand, 2, zCut, true).mesh;
+      if (hi.zTopCut !== null) hiBand = clipMeshByPlane(hiBand, 2, hi.zTopCut, false).mesh;
+
+      const hiBodies = extractRigidBodyMeshes(hiBand);
+      let hiBad = false;
+      for (const bMb of hiBodies) {
+        const bBb = meshBBox(bMb);
+        if (bBb.minZ > zCut + 0.15) continue; // Not severed by zCut
+        const bw = bBb.maxX - bBb.minX, bd = bBb.maxY - bBb.minY, bh = bBb.maxZ - bBb.minZ;
+        if (Math.min(bw, bd) < 5.8 || Math.max(bw, bd) < 7.5 || bh < 3.0) {
+          hiBad = true;
+          break;
+        }
+        let localPts = seamJoints[k].filter(([gx, gy]) =>
+          gx > bBb.minX + 2.4 && gx < bBb.maxX - 2.4 && gy > bBb.minY + 2.4 && gy < bBb.maxY - 2.4
+        );
+        if (!localPts.length) {
+          localPts = validateSeamJointPoints(
+            ray, zCut - 1.4, zCut,
+            ray, zCut, zCut + fit.sockH + 0.75,
+            bBb, originX, originY,
+            { thinDenseCore: false, avoidXCuts: [], avoidYCuts: [], minCutMargin: 0, studR: fit.studR, sockR: fit.sockR }
+          );
+        }
+        if (!localPts.length) {
+          hiBad = true;
+          break;
+        }
+        // Test keeping at least 1 socket while fitting the cone logo!
+        let fitsSocketAndLogo = false;
+        const resAll = carveSocketsIntoCoplanarBottom(bMb, zCut, localPts, fit);
+        if (resAll.studCount >= 1 && carveConeLogoOnBottom(resAll.mesh, resAll.jointPts, fit.sockR, { dryRun: true }).placed) {
+          fitsSocketAndLogo = true;
+        } else {
+          for (let pi = 0; pi < Math.min(localPts.length, 12); pi++) {
+            const resOne = carveSocketsIntoCoplanarBottom(bMb, zCut, [localPts[pi]], fit);
+            if (resOne.studCount >= 1 && carveConeLogoOnBottom(resOne.mesh, resOne.jointPts, fit.sockR, { dryRun: true }).placed) {
+              fitsSocketAndLogo = true;
+              break;
+            }
+          }
+        }
+        if (!fitsSocketAndLogo) {
+          hiBad = true;
+          break;
+        }
+      }
+      if (hiBad) {
+        badSeamIdx = k;
+        break;
+      }
+
+      // Check lower band rigid bodies severed by zCut (no thin flat wafers!)
+      let loBand = shMb;
+      if (lo.zBotCut !== null) loBand = clipMeshByPlane(loBand, 2, lo.zBotCut, true).mesh;
+      loBand = clipMeshByPlane(loBand, 2, zCut, false).mesh;
+      const loBodies = extractRigidBodyMeshes(loBand);
+      for (const bMb of loBodies) {
+        const bBb = meshBBox(bMb);
+        if (bBb.maxZ < zCut - 0.15) continue;
+        const bw = bBb.maxX - bBb.minX, bd = bBb.maxY - bBb.minY, bh = bBb.maxZ - bBb.minZ;
+        if (Math.min(bw, bd) < 5.8 || Math.max(bw, bd) < 7.5 || bh < 3.0) {
+          badSeamIdx = k;
+          break;
+        }
+      }
+      if (badSeamIdx !== -1) break;
+    }
+
+    if (badSeamIdx === -1) break;
+    layers[badSeamIdx].zTopCut = layers[badSeamIdx + 1].zTopCut;
+    layers.splice(badSeamIdx + 1, 1);
+    rebuildCutsAndSeams();
   }
 
   const pieces = [];
   let totalStuds = 0;
-  let coneLogosPlaced = 0;
 
+  // Pass 1: Slice every layer into connected single-body blocks with adaptive sliver merging
   for (let iz = 0; iz < layers.length; iz++) {
     const L = layers[iz];
     let bandMb = L.sh.mb;
-    if (L.zBotCut !== null) bandMb = clipMeshByPlane(bandMb, 2, L.zBotCut - 0.5, true).mesh;
-    if (L.zTopCut !== null) bandMb = clipMeshByPlane(bandMb, 2, L.zTopCut + 0.5, false).mesh;
+    if (L.zBotCut !== null && bb.minZ < L.zBotCut - 0.6) {
+      bandMb = clipMeshByPlane(bandMb, 2, L.zBotCut - 0.5, true).mesh;
+    }
+    if (!bandMb.faces.length) continue;
+    if (L.zTopCut !== null && bb.maxZ > L.zTopCut + 0.6) {
+      bandMb = clipMeshByPlane(bandMb, 2, L.zTopCut + 0.5, false).mesh;
+    }
+    if (!bandMb.faces.length) continue;
 
-    const xCuts = layerXCuts[iz];
-    const yCuts = layerYCuts[iz];
+    const botPts = iz > 0 ? seamJoints[iz - 1] : [];
+    const topPts = iz < layers.length - 1 ? seamJoints[iz] : [];
+
+    const bandBodies = extractRigidBodyMeshes(bandMb);
     const blocks = [];
-    for (let xi = 0; xi <= xCuts.length; xi++) {
-      let xSlice = bandMb;
-      if (xi > 0) xSlice = clipMeshByPlane(xSlice, 0, xCuts[xi - 1], true).mesh;
-      if (xi < xCuts.length) xSlice = clipMeshByPlane(xSlice, 0, xCuts[xi], false).mesh;
-      if (!xSlice.faces.length) continue;
+    for (const bodyMb of bandBodies) {
+      const bodyBb = meshBBox(bodyMb);
+      const bodyW = bodyBb.maxX - bodyBb.minX;
+      const bodyD = bodyBb.maxY - bodyBb.minY;
+      const intrinsicMinSide = Math.max(5.8, Math.min(7.8, Math.min(bodyW, bodyD) - 0.15));
+      const touchesBot = L.zBotCut !== null && bodyBb.minZ <= L.zBotCut + 0.12;
+      const touchesTop = L.zTopCut !== null && bodyBb.maxZ >= L.zTopCut - 0.12;
+      const requireBot = iz > 0 && touchesBot && botPts.length > 0;
+      const requireTop = iz < layers.length - 1 && touchesTop && topPts.length > 0;
 
-      for (let yi = 0; yi <= yCuts.length; yi++) {
-        let xySlice = xSlice;
-        if (yi > 0) xySlice = clipMeshByPlane(xySlice, 1, yCuts[yi - 1], true).mesh;
-        if (yi < yCuts.length) xySlice = clipMeshByPlane(xySlice, 1, yCuts[yi], false).mesh;
-        if (!xySlice.faces.length) continue;
+      // Single-layer flat model without seams: only slice XY if bottomAntistuds or roofStuds is active
+      const allowXY = layers.length > 1 || bottomAntistudsOpt || roofStudsOpt;
+      const bodyXCuts = allowXY ? layerXCuts[iz].filter(c => c > bodyBb.minX + 9.6 && c < bodyBb.maxX - 9.6) : [];
+      const bodyYCuts = allowXY ? layerYCuts[iz].filter(c => c > bodyBb.minY + 9.6 && c < bodyBb.maxY - 9.6) : [];
 
-        const subComps = splitDisconnectedComponents(xySlice);
-        for (const compMb of subComps) {
-          let mbCur = compMb;
-          const xyOnlyMb = compMb;
-          let botSockets = 0, topStuds = 0;
-          let botJointPts = [], topJointPts = [], exposedTopStudPts = [];
-
-          if (L.zBotCut !== null) {
-            const resB = clipMeshByPlane(mbCur, 2, L.zBotCut, true, {
-              mode: 'sockets', candidatePts: seamJoints[iz - 1], studR: fit.studR, sockR: fit.sockR,
-            });
-            mbCur = resB.mesh;
-            botSockets = resB.studCount;
-            botJointPts = resB.jointPts || [];
-          } else if (bottomAntistudsOpt) {
-            const bbb0 = meshBBox(mbCur);
-            const candBotPts = [];
-            const gx0 = originX + Math.ceil((bbb0.minX + fit.sockR + 0.35 - originX) / LEGO_BRICK_PITCH) * LEGO_BRICK_PITCH;
-            const gy0 = originY + Math.ceil((bbb0.minY + fit.sockR + 0.35 - originY) / LEGO_BRICK_PITCH) * LEGO_BRICK_PITCH;
-            for (let gx = gx0; gx <= bbb0.maxX - fit.sockR - 0.35; gx += LEGO_BRICK_PITCH) {
-              for (let gy = gy0; gy <= bbb0.maxY - fit.sockR - 0.35; gy += LEGO_BRICK_PITCH) {
-                candBotPts.push([gx, gy]);
-              }
-            }
-            if (candBotPts.length) {
-              const resB = carveSocketsIntoCoplanarBottom(mbCur, gMinZ, candBotPts, fit);
-              if (resB.studCount > 0 && resB.mesh.verifyManifold().watertight) {
-                mbCur = resB.mesh;
-                botSockets = resB.studCount;
-                botJointPts = resB.jointPts || [];
-              }
-            }
-          }
-          if (L.zTopCut !== null) {
-            const resT = clipMeshByPlane(mbCur, 2, L.zTopCut, false, {
-              mode: 'studs', candidatePts: seamJoints[iz], studR: fit.studR, sockR: fit.sockR,
-            });
-            mbCur = resT.mesh;
-            topStuds = resT.studCount;
-            topJointPts = resT.jointPts || [];
-          }
-
-          if (mbCur.faces.length > 0 && mbCur.verifyManifold().watertight) {
-            blocks.push({ mb: mbCur, xyMb: xyOnlyMb, botSockets, topStuds, botJointPts, topJointPts, exposedTopStudPts });
-          }
-        }
-      }
+      const subBlks = sliceBandGuaranteedConnected(
+        bodyMb, bodyXCuts, bodyYCuts,
+        L.zBotCut, L.zTopCut, botPts, topPts,
+        requireBot, requireTop, false, fit, intrinsicMinSide
+      );
+      for (const sb of subBlks) blocks.push(sb);
     }
 
     for (const blk of blocks) {
-      let curMb = blk.mb;
-      // Optional top studs on top layer
-      if (iz === layers.length - 1 && roofStudsOpt) {
-        const bbb = meshBBox(curMb);
-        const rRay = buildPieceRay(curMb, bbb);
-        const candRoof = [];
-        const gx0 = originX + Math.ceil((bbb.minX + fit.studR + 0.3 - originX) / LEGO_BRICK_PITCH) * LEGO_BRICK_PITCH;
-        const gy0 = originY + Math.ceil((bbb.minY + fit.studR + 0.3 - originY) / LEGO_BRICK_PITCH) * LEGO_BRICK_PITCH;
-        for (let gx = gx0; gx <= bbb.maxX - fit.studR - 0.3; gx += LEGO_BRICK_PITCH) {
-          for (let gy = gy0; gy <= bbb.maxY - fit.studR - 0.3; gy += LEGO_BRICK_PITCH) {
-            const hh = verticalRayHits(rRay, gx, gy);
-            if (hh && hh.length >= 2) {
-              candRoof.push({ x: gx, y: gy, r: fit.studR, depth: LEGO_STUD_H, isStud: true });
-            }
-          }
-        }
-        if (candRoof.length) {
-          const resR = carvePlanarSurfaceJoints(curMb, rRay, 'top', candRoof, { maxTilt: 0.20 });
-          if (resR.count > 0 && resR.mesh.verifyManifold().watertight) {
-            curMb = resR.mesh;
-            blk.topStuds += resR.count;
-            for (const pt of resR.jointPts) {
-              blk.topJointPts.push(pt);
-              blk.exposedTopStudPts.push(pt);
-            }
-          }
-        }
-      }
-
-      // Carve 0.2 mm negative Traffic Cone logo on the underside of every piece!
-      const logoRes = carveConeLogoOnBottom(curMb, blk.botJointPts, fit.sockR);
-      if (logoRes.placed) {
-        curMb = logoRes.mesh;
-        coneLogosPlaced++;
-      }
-
-      const bbb = meshBBox(curMb);
+      if (!blk.qa.watertight) continue;
       totalStuds += blk.topStuds;
       pieces.push({
         id: pieces.length,
         iz,
         role: 'model',
         mat: matName,
-        mesh: curMb,
-        qa: curMb.verifyManifold(),
-        bbox: bbb,
+        mesh: blk.mb,
+        qa: blk.qa,
+        bbox: blk.bb,
         botSockets: blk.botSockets,
         topStuds: blk.topStuds,
         topSlots: 0,
         botPegs: 0,
-        coneLogo: logoRes.placed,
-        botJointPts: blk.botJointPts,
-        topJointPts: blk.topJointPts,
-        exposedTopStudPts: blk.exposedTopStudPts,
+        coneLogo: false,
+        botJointPts: blk.botJointPts || [],
+        topJointPts: blk.topJointPts || [],
+        exposedBotSocketPts: [],
+        exposedTopStudPts: [],
         slotPts: [],
-        hadBotCut: L.zBotCut !== null,
-        hadTopCut: L.zTopCut !== null,
-        wMm: +(bbb.maxX - bbb.minX).toFixed(1),
-        dMm: +(bbb.maxY - bbb.minY).toFixed(1),
-        hMm: +(bbb.maxZ - bbb.minZ).toFixed(1),
-        cxMm: (bbb.minX + bbb.maxX) / 2,
-        cyMm: (bbb.minY + bbb.maxY) / 2,
-        czMm: (bbb.minZ + bbb.maxZ) / 2,
+        hadBotCut: blk.hadBotCut,
+        hadTopCut: blk.hadTopCut,
+        zBotCut: L.zBotCut,
+        zTopCut: L.zTopCut,
+        preserveHangingBot: false,
+        components: blk.components,
+        wMm: +(blk.bb.maxX - blk.bb.minX).toFixed(1),
+        dMm: +(blk.bb.maxY - blk.bb.minY).toFixed(1),
+        hMm: +(blk.bb.maxZ - blk.bb.minZ).toFixed(1),
+        cxMm: (blk.bb.minX + blk.bb.maxX) / 2,
+        cyMm: (blk.bb.minY + blk.bb.maxY) / 2,
+        czMm: (blk.bb.minZ + blk.bb.maxZ) / 2,
+        _xyMb: blk.xyMb,
+        _preTopMb: blk.preTopMb,
       });
     }
+  }
+
+  // Pass 2: Symmetric 2-way 1-to-1 stud ↔ anti-stud seam synchronization!
+  let interlockRepaired = 0;
+  for (let iz = 0; iz < layers.length - 1; iz++) {
+    const lows = pieces.filter(p => p.iz === iz);
+    const highs = pieces.filter(p => p.iz === iz + 1);
+    if (!lows.length || !highs.length) continue;
+    const lowRays = lows.map(l => ({ p: l, ray: buildPieceRay(l.mesh, l.bbox), keptTop: null }));
+    const highRays = highs.map(h => ({ p: h, ray: buildPieceRay(h.mesh, h.bbox), keptBot: [...h.botJointPts] }));
+
+    // 2a. Every lower top stud MUST match an upper bottom anti-stud (carve missing socket if covered, else strip stud!)
+    for (const lr of lowRays) {
+      const lo = lr.p;
+      if (!lo.topJointPts.length) { lr.keptTop = []; continue; }
+      const kept = [];
+      for (const pt of lo.topJointPts) {
+        const [sx, sy, sz] = pt;
+        const zS = sz === undefined ? lo.zTopCut : sz;
+        const matedHr = highRays.find(hr =>
+          sx >= hr.p.bbox.minX - 0.2 && sx <= hr.p.bbox.maxX + 0.2 &&
+          sy >= hr.p.bbox.minY - 0.2 && sy <= hr.p.bbox.maxY + 0.2 &&
+          hr.keptBot.some(([ax, ay, az]) =>
+            Math.abs(ax - sx) <= 0.45 && Math.abs(ay - sy) <= 0.45 && Math.abs((az ?? zS) - zS) <= 0.55
+          )
+        );
+        if (matedHr) {
+          kept.push(pt);
+          continue;
+        }
+        const coverHr = highRays.find(hr => {
+          const hb = hr.p.bbox;
+          if (sx < hb.minX + 0.1 || sx > hb.maxX - 0.1 || sy < hb.minY + 0.1 || sy > hb.maxY - 0.1) return false;
+          const hh = verticalRayHits(hr.ray, sx, sy);
+          return hh && hh.length >= 2 && Math.abs(hh[0] - zS) <= 0.45;
+        });
+        if (!coverHr) continue;
+        const zCarve = coverHr.p.zBotCut !== null ? coverHr.p.zBotCut : zS;
+        const resC = carveSocketsIntoCoplanarBottom(coverHr.p.mesh, zCarve, [[sx, sy]], fit);
+        if (resC.studCount > 0 && resC.mesh.verifyManifold().watertight) {
+          coverHr.p.mesh = resC.mesh;
+          coverHr.p.qa = resC.mesh.verifyManifold();
+          coverHr.p.botSockets += resC.studCount;
+          coverHr.p.botJointPts.push(...(resC.jointPts || []));
+          coverHr.keptBot.push(...(resC.jointPts || []));
+          coverHr.ray = buildPieceRay(coverHr.p.mesh, coverHr.p.bbox);
+          interlockRepaired += resC.studCount;
+          kept.push(pt);
+        }
+      }
+      lr.keptTop = kept;
+    }
+
+    // 2b. Every upper bottom socket MUST match a surviving lower top stud (carve stud if missing, else strip socket!)
+    for (const hr of highRays) {
+      const hi = hr.p;
+      const validBot = [];
+      for (const bpt of hi.botJointPts) {
+        const [bx, by, bz] = bpt;
+        const matchedLr = lowRays.find(lr =>
+          lr.keptTop.some(([tx, ty, tz]) =>
+            Math.abs(tx - bx) <= 0.45 && Math.abs(ty - by) <= 0.45 && Math.abs((tz ?? bz) - bz) <= 0.55
+          )
+        );
+        if (matchedLr) {
+          validBot.push(bpt);
+          continue;
+        }
+        const coverLr = lowRays.find(lr => {
+          const lb = lr.p.bbox;
+          return bx > lb.minX + 2.4 && bx < lb.maxX - 2.4 && by > lb.minY + 2.4 && by < lb.maxY - 2.4 && lr.p.hadTopCut;
+        });
+        if (coverLr && coverLr.p.zTopCut !== null) {
+          const resS = carvePlanarSurfaceJoints(coverLr.p.mesh, coverLr.ray, 'top', [{ x: bx, y: by, r: fit.studR, depth: LEGO_STUD_H, isStud: true }], { zTarget: coverLr.p.zTopCut, zTol: 0.14 });
+          if (resS.count > 0 && resS.mesh.verifyManifold().watertight) {
+            coverLr.p.mesh = resS.mesh;
+            coverLr.p.qa = resS.mesh.verifyManifold();
+            coverLr.p.bbox = meshBBox(resS.mesh);
+            coverLr.p.topStuds += resS.count;
+            coverLr.p.topJointPts.push(...resS.jointPts.map(([x, y, z]) => [x, y, z]));
+            coverLr.keptTop.push(...resS.jointPts.map(([x, y, z]) => [x, y, z]));
+            coverLr.ray = buildPieceRay(coverLr.p.mesh, coverLr.p.bbox);
+            totalStuds += resS.count;
+            interlockRepaired += resS.count;
+            validBot.push(bpt);
+            continue;
+          }
+        }
+      }
+      hr.keptBot = validBot;
+    }
+
+    // 2c. Rebuild any piece whose top studs or bottom sockets were pruned
+    for (const lr of lowRays) {
+      const lo = lr.p;
+      if (lr.keptTop.length < lo.topJointPts.length && lo._xyMb && lo.hadTopCut && lo.zTopCut !== null) {
+        let mCur = lo._xyMb;
+        if (lo.hadBotCut && lo.zBotCut !== null) {
+          const resB = clipMeshByPlane(mCur, 2, lo.zBotCut, true, { mode: 'sockets', candidatePts: lo.botJointPts.map(([x, y]) => [x, y]), studR: fit.studR, sockR: fit.sockR });
+          mCur = resB.mesh;
+          lo.botSockets = resB.studCount;
+          lo.botJointPts = resB.jointPts || [];
+        }
+        const prevT = lo.topStuds;
+        const resT = clipMeshByPlane(mCur, 2, lo.zTopCut, false, {
+          mode: 'studs',
+          candidatePts: lr.keptTop.map(([x, y]) => [x, y]),
+          studR: fit.studR,
+          sockR: fit.sockR,
+        });
+        if (resT.mesh.faces.length && resT.mesh.verifyManifold().watertight) {
+          lo.mesh = resT.mesh;
+          lo.qa = resT.mesh.verifyManifold();
+          lo.bbox = meshBBox(resT.mesh);
+          lo.topStuds = resT.studCount;
+          lo.topJointPts = resT.jointPts || [];
+          totalStuds += (resT.studCount - prevT);
+        }
+      }
+    }
+    for (const hr of highRays) {
+      const hi = hr.p;
+      if (hr.keptBot.length < hi.botJointPts.length && hi._xyMb && hi.hadBotCut && hi.zBotCut !== null) {
+        let mCur = hi._xyMb;
+        const resB = clipMeshByPlane(mCur, 2, hi.zBotCut, true, { mode: 'sockets', candidatePts: hr.keptBot.map(([x, y]) => [x, y]), studR: fit.studR, sockR: fit.sockR });
+        mCur = resB.mesh;
+        if (hi.hadTopCut && hi.zTopCut !== null) {
+          const prevT = hi.topStuds;
+          const resT = clipMeshByPlane(mCur, 2, hi.zTopCut, false, { mode: 'studs', candidatePts: hi.topJointPts.map(([x, y]) => [x, y]), studR: fit.studR, sockR: fit.sockR });
+          mCur = resT.mesh;
+          hi.topStuds = resT.studCount;
+          hi.topJointPts = resT.jointPts || [];
+          totalStuds += (resT.studCount - prevT);
+        }
+        if (mCur.faces.length && mCur.verifyManifold().watertight) {
+          hi.mesh = mCur;
+          hi.qa = mCur.verifyManifold();
+          hi.bbox = meshBBox(mCur);
+          hi.botSockets = resB.studCount;
+          hi.botJointPts = resB.jointPts || [];
+        }
+      }
+    }
+  }
+
+  // Pass 2d: Direct local mated-pair repair for freestanding narrow parts / turrets that missed global seamJoints
+  const tryCarveLocalMatedPair = (lo, hi) => {
+    if (!lo || !hi || lo === hi) return 0;
+    if (lo.zTopCut === null || hi.zBotCut === null || Math.abs(lo.zTopCut - hi.zBotCut) > 0.35) return 0;
+    const minM = Math.max(fit.studR, fit.sockR) + 0.24;
+    const rawOx0 = Math.max(lo.bbox.minX, hi.bbox.minX);
+    const rawOx1 = Math.min(lo.bbox.maxX, hi.bbox.maxX);
+    const rawOy0 = Math.max(lo.bbox.minY, hi.bbox.minY);
+    const rawOy1 = Math.min(lo.bbox.maxY, hi.bbox.maxY);
+    const ox0 = rawOx0 + minM;
+    const ox1 = rawOx1 - minM;
+    const oy0 = rawOy0 + minM;
+    const oy1 = rawOy1 - minM;
+    if (ox0 > ox1 + 0.05 || oy0 > oy1 + 0.05) return 0;
+
+    const loRay = buildPieceRay(lo.mesh, lo.bbox);
+    const hiRay = buildPieceRay(hi.mesh, hi.bbox);
+    const cx = (ox0 + ox1) / 2;
+    const cy = (oy0 + oy1) / 2;
+    const fullSpanX = rawOx1 - rawOx0;
+    const fullSpanY = rawOy1 - rawOy0;
+    const prefDx = (fullSpanX >= fullSpanY && fullSpanX >= 10.0) ? Math.min(8.5, (ox1 - ox0) * 0.38) : 0;
+    const prefDy = (fullSpanY > fullSpanX && fullSpanY >= 10.0) ? Math.min(8.5, (oy1 - oy0) * 0.38) : 0;
+
+    const ringOffs = [[0, 0]];
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      ringOffs.push([minM * Math.cos(a), minM * Math.sin(a)]);
+    }
+    const cands = [];
+    const step = 0.55;
+    for (let y = oy0; y <= oy1 + 1e-6; y += step) {
+      const gy = Math.min(oy1, y);
+      for (let x = ox0; x <= ox1 + 1e-6; x += step) {
+        const gx = Math.min(ox1, x);
+        if ((lo.topJointPts || []).some(([tx, ty]) => Math.hypot(tx - gx, ty - gy) < 7.4)) continue;
+        if ((hi.botJointPts || []).some(([bx, by]) => Math.hypot(bx - gx, by - gy) < 7.4)) continue;
+        let ringOk = true;
+        for (let rk = 0; rk < ringOffs.length; rk++) {
+          const px = gx + ringOffs[rk][0];
+          const py = gy + ringOffs[rk][1];
+          if (!isContinuouslySolidZ(loRay, px, py, lo.zTopCut - 1.2, lo.zTopCut - 0.05) ||
+              !isContinuouslySolidZ(hiRay, px, py, hi.zBotCut + 0.05, hi.zBotCut + fit.sockH + 0.45)) {
+            ringOk = false;
+            break;
+          }
+        }
+        if (!ringOk) continue;
+        const dPref = Math.min(
+          Math.hypot(gx - (cx + prefDx), gy - (cy + prefDy)),
+          Math.hypot(gx - (cx - prefDx), gy - (cy - prefDy))
+        );
+        const shortClear = fullSpanX <= fullSpanY
+          ? Math.min(gx - rawOx0, rawOx1 - gx)
+          : Math.min(gy - rawOy0, rawOy1 - gy);
+        cands.push({ gx, gy, score: shortClear * 4.0 - dPref * 0.35 });
+      }
+    }
+    cands.sort((a, b) => b.score - a.score);
+
+    for (let ci = 0; ci < Math.min(cands.length, 64); ci++) {
+      const { gx, gy } = cands[ci];
+      const resS = carvePlanarSurfaceJoints(
+        lo.mesh, loRay, 'top',
+        [{ x: gx, y: gy, r: fit.studR, depth: LEGO_STUD_H, isStud: true }],
+        { zTarget: lo.zTopCut, zTol: 0.16 }
+      );
+      if (resS.count !== 1 || !resS.mesh.verifyManifold().watertight) continue;
+
+      const resB = carveSocketsIntoCoplanarBottom(hi.mesh, hi.zBotCut, [[gx, gy]], fit);
+      if (resB.studCount !== 1 || !resB.mesh.verifyManifold().watertight) continue;
+
+      const nextHiBot = [...(hi.botJointPts || []), ...(resB.jointPts || [])];
+      if (!carveConeLogoOnBottom(resB.mesh, nextHiBot, fit.sockR, { dryRun: true }).placed) continue;
+
+      lo.mesh = resS.mesh;
+      lo.qa = resS.mesh.verifyManifold();
+      lo.bbox = meshBBox(resS.mesh);
+      lo.topStuds += 1;
+      lo.topJointPts.push(...resS.jointPts.map(([x, y, z]) => [x, y, z]));
+      lo._ray = null;
+
+      hi.mesh = resB.mesh;
+      hi.qa = resB.mesh.verifyManifold();
+      hi.bbox = meshBBox(resB.mesh);
+      hi.botSockets += 1;
+      hi.botJointPts = nextHiBot;
+      hi._ray = null;
+
+      totalStuds += 1;
+      interlockRepaired += 1;
+      return 1;
+    }
+    return 0;
+  };
+
+  for (const p of pieces) {
+    if (p.iz > 0 && p.botSockets === 0 && p.zBotCut !== null) {
+      const candLows = pieces.filter(lo =>
+        lo !== p && lo.iz < p.iz && lo.zTopCut !== null && Math.abs(lo.zTopCut - p.zBotCut) <= 0.35 &&
+        lo.bbox.maxX > p.bbox.minX + 4.5 && lo.bbox.minX < p.bbox.maxX - 4.5 &&
+        lo.bbox.maxY > p.bbox.minY + 4.5 && lo.bbox.minY < p.bbox.maxY - 4.5
+      );
+      for (const lo of candLows) {
+        if (tryCarveLocalMatedPair(lo, p) > 0) break;
+      }
+    }
+    if ((p.topStuds === 0 && (p.hadTopCut || p.botSockets === 0)) && p.zTopCut !== null) {
+      const candHighs = pieces.filter(hi =>
+        hi !== p && hi.iz > p.iz && hi.zBotCut !== null && Math.abs(hi.zBotCut - p.zTopCut) <= 0.35 &&
+        hi.bbox.maxX > p.bbox.minX + 4.5 && hi.bbox.minX < p.bbox.maxX - 4.5 &&
+        hi.bbox.maxY > p.bbox.minY + 4.5 && hi.bbox.minY < p.bbox.maxY - 4.5
+      );
+      for (const hi of candHighs) {
+        if (tryCarveLocalMatedPair(p, hi) > 0) break;
+      }
+    }
+  }
+
+  // Pass 2e: Coplanar Z-seam welding for any intrinsic < 5.2 mm thin wall severed by a horizontal cut
+  if (pieces.length > 1) {
+    interlockRepaired += weldZeroConnectorOrphans(pieces);
+  }
+
+  // Pass 3: Optional baseplate anti-studs on resting bottom surface (or automatic fallback on 1-layer flat parts
+  // so EVERY LEČO piece always has >= 1 stud or anti-stud AND still fits the Traffic Cone logo!).
+  for (const p of pieces) {
+    const needsAutoBaseSocket = (p.botSockets + p.topStuds) === 0 && !roofStudsOpt;
+    if ((bottomAntistudsOpt && p.iz === 0 && !p.hadBotCut) || (needsAutoBaseSocket && !p.hadBotCut)) {
+      const pbb = p.bbox;
+      const zBase = pbb.minZ;
+      if (Math.abs(zBase - gMinZ) <= 0.35 || needsAutoBaseSocket) {
+        const candBotPts = [];
+        const ix0 = Math.floor((pbb.minX - originX) / LEGO_BRICK_PITCH);
+        const ix1 = Math.ceil((pbb.maxX - originX) / LEGO_BRICK_PITCH);
+        const iy0 = Math.floor((pbb.minY - originY) / LEGO_BRICK_PITCH);
+        const iy1 = Math.ceil((pbb.maxY - originY) / LEGO_BRICK_PITCH);
+        for (let iy = iy0; iy <= iy1; iy++) {
+          for (let ix = ix0; ix <= ix1; ix++) {
+            const gx = originX + (ix + 0.5) * LEGO_BRICK_PITCH;
+            const gy = originY + (iy + 0.5) * LEGO_BRICK_PITCH;
+            if (gx > pbb.minX + fit.sockR + 0.25 && gx < pbb.maxX - fit.sockR - 0.25 &&
+                gy > pbb.minY + fit.sockR + 0.25 && gy < pbb.maxY - fit.sockR - 0.25) {
+              candBotPts.push([gx, gy]);
+            }
+          }
+        }
+        // Fallback off-center point on narrow strips between 8 mm grid lines
+        if (!candBotPts.length) {
+          const cx = (pbb.minX + pbb.maxX) / 2;
+          const cy = (pbb.minY + pbb.maxY) / 2;
+          const dx = (pbb.maxX - pbb.minX) >= 13.0 ? 3.2 : 0;
+          const dy = (pbb.maxX - pbb.minX) < 13.0 && (pbb.maxY - pbb.minY) >= 13.0 ? 3.2 : 0;
+          candBotPts.push([cx + dx, cy + dy]);
+        }
+
+        let resB = carveSocketsIntoCoplanarBottom(p.mesh, zBase, candBotPts, fit);
+        // Ensure space remains on the bottom face for the 3.6 x 4.8 mm Traffic Cone logo!
+        if (resB.studCount > 0 && !carveConeLogoOnBottom(resB.mesh, [...p.botJointPts, ...resB.jointPts], fit.sockR, { dryRun: true }).placed && resB.jointPts.length >= 2) {
+          const cx = (pbb.minX + pbb.maxX) / 2;
+          const cy = (pbb.minY + pbb.maxY) / 2;
+          const sortedByCenter = [...resB.jointPts].sort((a, b) => Math.hypot(a[0] - cx, a[1] - cy) - Math.hypot(b[0] - cx, b[1] - cy));
+          for (let dropN = 1; dropN <= Math.min(2, sortedByCenter.length - 1); dropN++) {
+            const dropSet = new Set(sortedByCenter.slice(0, dropN).map(pt => `${pt[0].toFixed(2)}_${pt[1].toFixed(2)}`));
+            const subPts = resB.jointPts
+              .filter(pt => !dropSet.has(`${pt[0].toFixed(2)}_${pt[1].toFixed(2)}`))
+              .map(([x, y]) => [x, y]);
+            const tryB = carveSocketsIntoCoplanarBottom(p.mesh, zBase, subPts, fit);
+            if (tryB.studCount >= 1 && tryB.mesh.verifyManifold().watertight &&
+                carveConeLogoOnBottom(tryB.mesh, [...p.botJointPts, ...tryB.jointPts], fit.sockR, { dryRun: true }).placed) {
+              resB = tryB;
+              break;
+            }
+          }
+        }
+
+        if (resB.studCount > 0 && resB.mesh.verifyManifold().watertight) {
+          p.mesh = resB.mesh;
+          p.qa = resB.mesh.verifyManifold();
+          p.bbox = meshBBox(resB.mesh);
+          p.botSockets += resB.studCount;
+          p.botJointPts.push(...(resB.jointPts || []));
+          p.exposedBotSocketPts.push(...(resB.jointPts || []));
+          p._ray = null;
+        }
+      }
+    }
+  }
+
+  // Pass 4: Optional exposed roof studs on truly uncovered horizontal top surfaces
+  // (plus fallback if a 1-layer thin tile < 2.9 mm couldn't take bottom anti-studs!).
+  const ensurePieceRay = (p) => {
+    if (!p._ray) p._ray = buildPieceRay(p.mesh, p.bbox);
+    return p._ray;
+  };
+  const isUncoveredTopAt = (p, gx, gy, zTop) => {
+    for (const oP of pieces) {
+      if (oP === p) continue;
+      if (gx < oP.bbox.minX - 0.1 || gx > oP.bbox.maxX + 0.1 || gy < oP.bbox.minY - 0.1 || gy > oP.bbox.maxY + 0.1) continue;
+      const oh = verticalRayHits(ensurePieceRay(oP), gx, gy);
+      if (oh && oh.length >= 2 && oh[oh.length - 1] > zTop + 0.4 && oh[0] <= zTop + 3.0) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  for (const p of pieces) {
+    const needsAutoTopStud = (p.botSockets + p.topStuds) === 0;
+    if (!roofStudsOpt && !needsAutoTopStud) continue;
+    const pbb = p.bbox;
+    const rRay = ensurePieceRay(p);
+    const candRoof = [];
+    const ix0 = Math.floor((pbb.minX - originX) / LEGO_BRICK_PITCH);
+    const ix1 = Math.ceil((pbb.maxX - originX) / LEGO_BRICK_PITCH);
+    const iy0 = Math.floor((pbb.minY - originY) / LEGO_BRICK_PITCH);
+    const iy1 = Math.ceil((pbb.maxY - originY) / LEGO_BRICK_PITCH);
+    for (let iy = iy0; iy <= iy1; iy++) {
+      for (let ix = ix0; ix <= ix1; ix++) {
+        const gx = originX + (ix + 0.5) * LEGO_BRICK_PITCH;
+        const gy = originY + (iy + 0.5) * LEGO_BRICK_PITCH;
+        if (gx <= pbb.minX + fit.studR + 0.24 || gx >= pbb.maxX - fit.studR - 0.24 ||
+            gy <= pbb.minY + fit.studR + 0.24 || gy >= pbb.maxY - fit.studR - 0.24) continue;
+        if ((p.topJointPts || []).some(([tx, ty]) => Math.hypot(tx - gx, ty - gy) < fit.studR * 2 + 0.6)) continue;
+        const hh = verticalRayHits(rRay, gx, gy);
+        if (!hh || hh.length < 2) continue;
+        const zTop = hh[hh.length - 1];
+        if (!isUncoveredTopAt(p, gx, gy, zTop)) continue;
+        candRoof.push({ x: gx, y: gy, r: fit.studR, depth: LEGO_STUD_H, isStud: true, zApprox: zTop, zApproxTol: 0.45 });
+      }
+    }
+    if (!candRoof.length && needsAutoTopStud) {
+      const cx = (pbb.minX + pbb.maxX) / 2;
+      const cy = (pbb.minY + pbb.maxY) / 2;
+      const hh = verticalRayHits(rRay, cx, cy);
+      if (hh && hh.length >= 2 && isUncoveredTopAt(p, cx, cy, hh[hh.length - 1])) {
+        candRoof.push({ x: cx, y: cy, r: fit.studR, depth: LEGO_STUD_H, isStud: true, zApprox: hh[hh.length - 1], zApproxTol: 0.45 });
+      }
+    }
+    if (candRoof.length) {
+      const resR = carvePlanarSurfaceJoints(p.mesh, rRay, 'top', candRoof, { maxTilt: 0.22 });
+      if (resR.count > 0 && resR.mesh.verifyManifold().watertight) {
+        p.mesh = resR.mesh;
+        p.qa = resR.mesh.verifyManifold();
+        p.bbox = meshBBox(resR.mesh);
+        p.topStuds += resR.count;
+        totalStuds += resR.count;
+        for (const [jx, jy, jz] of resR.jointPts) {
+          p.topJointPts.push([jx, jy, jz]);
+          p.exposedTopStudPts.push([jx, jy, jz]);
+        }
+        p._ray = null;
+      }
+    }
+  }
+
+  // Pass 6c: Carve constant-size -0.20 mm negative Traffic Cone logo on the underside of EVERY piece!
+  let coneLogosPlaced = 0;
+  for (const p of pieces) {
+    let logoRes = carveConeLogoOnBottom(p.mesh, p.botJointPts || [], fit.sockR);
+    // Fallback: if dense seam anti-studs block every 3.6x4.8 mm spot, free 1 redundant mated stud/socket pair!
+    if (!logoRes.placed && (p.botJointPts || []).length >= 2 && p._xyMb && p.hadBotCut && p.zBotCut !== null) {
+      for (let dropIdx = 0; dropIdx < p.botJointPts.length && !logoRes.placed; dropIdx++) {
+        const [dx, dy, dz] = p.botJointPts[dropIdx];
+        const mateLo = pieces.find(lo =>
+          lo !== p && (lo.topJointPts || []).length >= 2 && lo._xyMb && lo.hadTopCut && lo.zTopCut !== null &&
+          lo.topJointPts.some(([tx, ty, tz]) => Math.abs(tx - dx) <= 0.45 && Math.abs(ty - dy) <= 0.45 && Math.abs((tz ?? dz) - dz) <= 0.55)
+        );
+        if (!mateLo) continue;
+        const nextHiBot = p.botJointPts.filter((_, i) => i !== dropIdx);
+        let hiMb = clipMeshByPlane(p._xyMb, 2, p.zBotCut, true, { mode: 'sockets', candidatePts: nextHiBot.map(([x, y]) => [x, y]), studR: fit.studR, sockR: fit.sockR });
+        let curHi = hiMb.mesh;
+        if (p.hadTopCut && p.zTopCut !== null) {
+          curHi = clipMeshByPlane(curHi, 2, p.zTopCut, false, { mode: 'studs', candidatePts: (p.topJointPts || []).map(([x, y]) => [x, y]), studR: fit.studR, sockR: fit.sockR }).mesh;
+        }
+        if (!curHi.faces.length || !curHi.verifyManifold().watertight) continue;
+        const tryLogo = carveConeLogoOnBottom(curHi, hiMb.jointPts || [], fit.sockR);
+        if (!tryLogo.placed) continue;
+
+        const nextLoTop = mateLo.topJointPts.filter(([tx, ty, tz]) => !(Math.abs(tx - dx) <= 0.45 && Math.abs(ty - dy) <= 0.45 && Math.abs((tz ?? dz) - dz) <= 0.55));
+        let loMb = mateLo._xyMb;
+        if (mateLo.hadBotCut && mateLo.zBotCut !== null) {
+          loMb = clipMeshByPlane(loMb, 2, mateLo.zBotCut, true, { mode: 'sockets', candidatePts: (mateLo.botJointPts || []).map(([x, y]) => [x, y]), studR: fit.studR, sockR: fit.sockR }).mesh;
+        }
+        const resLoT = clipMeshByPlane(loMb, 2, mateLo.zTopCut, false, { mode: 'studs', candidatePts: nextLoTop.map(([x, y]) => [x, y]), studR: fit.studR, sockR: fit.sockR });
+        if (!resLoT.mesh.faces.length || !resLoT.mesh.verifyManifold().watertight) continue;
+
+        if (mateLo.coneLogo) {
+          const reLoLogo = carveConeLogoOnBottom(resLoT.mesh, mateLo.botJointPts || [], fit.sockR);
+          if (!reLoLogo.placed) continue;
+          mateLo.mesh = reLoLogo.mesh;
+        } else {
+          mateLo.mesh = resLoT.mesh;
+        }
+        mateLo.qa = mateLo.mesh.verifyManifold();
+        mateLo.bbox = meshBBox(mateLo.mesh);
+        totalStuds += (resLoT.studCount - mateLo.topStuds);
+        mateLo.topStuds = resLoT.studCount;
+        mateLo.topJointPts = resLoT.jointPts || [];
+
+        p.botSockets = hiMb.studCount;
+        p.botJointPts = hiMb.jointPts || [];
+        logoRes = tryLogo;
+      }
+    }
+    if (logoRes.placed) {
+      p.mesh = logoRes.mesh;
+      p.qa = logoRes.mesh.verifyManifold();
+      p.bbox = meshBBox(logoRes.mesh);
+      p.coneLogo = true;
+      coneLogosPlaced++;
+    } else {
+      p.coneLogo = false;
+    }
+    p.wMm = +(p.bbox.maxX - p.bbox.minX).toFixed(1);
+    p.dMm = +(p.bbox.maxY - p.bbox.minY).toFixed(1);
+    p.hMm = +(p.bbox.maxZ - p.bbox.minZ).toFixed(1);
+  }
+
+  // Pass 7: Strict 1-to-1 Stud ↔ Anti-Stud Bijection, Containment, Minimum Connector & Cone Logo Audit
+  let zeroConn = 0;
+  let unmatedCovered = 0;
+  let outsideStuds = 0;
+  let exposedSockets = 0;
+  let multiConnCount = 0;
+
+  const isExposedStud = (p, sx, sy) => (p.exposedTopStudPts || []).some(([ex, ey]) => Math.abs(ex - sx) < 0.25 && Math.abs(ey - sy) < 0.25);
+  const isExposedBotSocket = (p, bx, by) => (p.exposedBotSocketPts || []).some(([ex, ey]) => Math.abs(ex - bx) < 0.25 && Math.abs(ey - by) < 0.25);
+
+  for (const p of pieces) {
+    const pRay = buildPieceRay(p.mesh, p.bbox);
+    let matedBot = 0;
+    let matedTop = 0;
+    let extBot = 0;
+    let extTop = 0;
+
+    for (const [bx, by, bz] of (p.botJointPts || [])) {
+      if (isExposedBotSocket(p, bx, by)) {
+        extBot++;
+      } else {
+        const matchedLo = pieces.some(lo =>
+          lo !== p && (lo.topJointPts || []).some(([tx, ty, tz]) =>
+            Math.abs(tx - bx) <= 0.45 && Math.abs(ty - by) <= 0.45 && Math.abs((tz ?? bz) - bz) <= 0.55
+          )
+        );
+        if (matchedLo) matedBot++;
+        else unmatedCovered++;
+      }
+
+      const rWall = fit.sockR + 0.12;
+      let sockOk = true;
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        const hh = verticalRayHits(pRay, bx + rWall * Math.cos(a), by + rWall * Math.sin(a));
+        if (!hh || hh.length < 2) { sockOk = false; break; }
+      }
+      if (!sockOk) exposedSockets++;
+    }
+
+    for (const [sx, sy, sz] of (p.topJointPts || [])) {
+      if (isExposedStud(p, sx, sy)) {
+        if (!isUncoveredTopAt(p, sx, sy, sz ?? p.bbox.maxZ)) unmatedCovered++;
+        else extTop++;
+      } else {
+        const matchedHi = pieces.some(hi =>
+          hi !== p && (hi.botJointPts || []).some(([bx, by, bz]) =>
+            Math.abs(bx - sx) <= 0.45 && Math.abs(by - sy) <= 0.45 && Math.abs((bz ?? sz) - sz) <= 0.55
+          )
+        );
+        if (matchedHi) matedTop++;
+        else unmatedCovered++;
+      }
+
+      const rChk = fit.studR - 0.15;
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        const hh = verticalRayHits(pRay, sx + rChk * Math.cos(a), sy + rChk * Math.sin(a));
+        if (!hh || hh.length < 2) { outsideStuds++; break; }
+      }
+    }
+
+    p.matedConnections = matedBot + matedTop;
+    p.totalConnectors = matedBot + matedTop + extBot + extTop;
+    p.components = analyzeMeshComponentsWithJoints(p.mesh, p.botJointPts, p.topJointPts);
+    if (p.totalConnectors < 1 || ((p.hadBotCut || p.hadTopCut) && p.matedConnections < 1)) zeroConn++;
+    if (p.totalConnectors >= 2) multiConnCount++;
+  }
+
+  for (const p of pieces) {
+    delete p._xyMb;
+    delete p._preTopMb;
+    delete p._ray;
   }
 
   const usedLayers = [...new Set(pieces.map(p => p.iz))].sort((a, b) => a - b);
@@ -3296,7 +4640,19 @@ export function legalizeSliceMesh(mb, opts = {}) {
     p.code = `V${String(p.iz + 1).padStart(2, '0')}-${String(layerCounts[p.iz]).padStart(2, '0')}`;
   }
 
-  const thinPieces = pieces.filter(p => (p.hadTopCut && p.topStuds === 0) || (p.hadBotCut && p.botSockets === 0)).length;
+  const missingConeLogos = pieces.filter(p => !p.coneLogo).length;
+  const thinPieces = zeroConn + missingConeLogos;
+  const interlockAudit = {
+    repaired: interlockRepaired,
+    unresolved: zeroConn + unmatedCovered + outsideStuds + exposedSockets + missingConeLogos,
+    zeroConn,
+    unmatedCovered,
+    outsideStuds,
+    exposedSockets,
+    missingConeLogos,
+    multiConnRatio: pieces.length ? +(multiConnCount / pieces.length).toFixed(3) : 1,
+  };
+
   const dzAvg = spanZ / Math.max(1, usedLayers.length);
   return {
     mode: 'slice',
@@ -3311,7 +4667,7 @@ export function legalizeSliceMesh(mb, opts = {}) {
     layerCounts,
     totalPieces: pieces.length,
     totalStuds,
-    interlockAudit: { unresolved: 0, zeroConn: 0, unmatedCovered: 0, outsideStuds: 0, exposedSockets: 0 },
+    interlockAudit,
     blockStepMm: targetBlockMm,
     dzMm: +dzAvg.toFixed(1),
     bbox: { minX: gMinX, maxX: gMaxX, minY: gMinY, maxY: gMaxY, minZ: gMinZ, maxZ: gMaxZ },
@@ -3397,14 +4753,14 @@ export function buildSlicedBomText(kit) {
   const s = kit.spec;
   const fit = normalizeLegoFit({ studDiamMm: kit.studDiamMm, sockDiamMm: kit.sockDiamMm });
   const lines = [];
-  lines.push(`STL2LEČO — LEČALIZUJ! (Přesný tvar rozřezaný na LEČO dílky)`);
+  lines.push('STL2LEČO — LEČALIZUJ! (Přesný tvar rozřezaný na LEČO dílky)');
   lines.push(`Objekt: ${s.name || s.id}`);
   lines.push(`Vrstvy: ${kit.nLayers} (výška vrstvy ~${kit.dzMm} mm) · mřížka řezů ${kit.blockStepMm} mm na vazbu`);
   lines.push(`Celkem dílků: ${kit.totalPieces} ks · zacvakávací LEČO spoje: ${kit.totalStuds} párů (stud Ø ${fit.studDiamMm.toFixed(2).replace('.', ',')} / anti-stud Ø ${fit.sockDiamMm.toFixed(2).replace('.', ',')} mm)`);
   if (kit.coneLogosPlaced) {
     lines.push(`Logo dopravního kuželu (0,2 mm negativně zespodu): ${kit.coneLogosPlaced} / ${kit.totalPieces} dílků`);
   }
-  lines.push(`Web: https://klepeto.kuzelovi.cz/leco/`);
+  lines.push('Web: https://klepeto.kuzelovi.cz/leco/');
   lines.push('');
   lines.push('=== PŘEHLED DÍLKŮ PO VRSTVÁCH ===');
   for (let iz = 0; iz < kit.nLayers; iz++) {

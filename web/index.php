@@ -313,7 +313,7 @@
 </footer>
 
 <script type="module">
-  import('./js/app.js?v=202612141430')
+  import('./js/app.js?v=202612141545')
     .then(m => m.initApp())
     .catch(err => {
       console.error('STL2LEČO init error:', err);
