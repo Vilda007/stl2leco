@@ -3425,6 +3425,18 @@ export function buildSlicedBomText(kit) {
   return lines.join('\n') + '\n';
 }
 
+export function buildSlicedPartsOnlyZip(kit, tag = 'stl2leco-leco-rez') {
+  const entries = [{ name: 'soupiska-a-navod-BOM.txt', data: buildSlicedBomText(kit) }];
+  for (const p of kit.pieces) {
+    const matLabel = p.role === 'periscope' ? 'periskop' : (p.role === 'hatch' ? 'poklop' : p.mat);
+    entries.push({
+      name: `dily/${p.code}_${matLabel}.stl`,
+      data: meshToBinarySTL(p.mesh, 1.0, { headerText: `stl2leco lecalizuj-slice ${tag} ${p.code}` }),
+    });
+  }
+  return buildZipArchive(entries);
+}
+
 export function buildSlicedZip(kit, tag = 'stl2leco-leco-rez') {
   const entries = [];
   entries.push({ name: 'soupiska-a-navod-BOM.txt', data: buildSlicedBomText(kit) });

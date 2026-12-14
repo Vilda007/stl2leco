@@ -3,17 +3,17 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-import { detectLanguage, saveLanguage, t } from './i18n.js?v=202612141415';
+import { detectLanguage, saveLanguage, t } from './i18n.js?v=202612141425';
 import { parse3DFile, computeMeshBBox, transformMeshToMm, buildSampleModel } from './mesh/mesh-loader.js';
 import { meshToBinarySTL, triggerDownload } from './mesh/stl-exporter.js';
 import {
   LEGO_STUD_DIAM_DEFAULT, LEGO_SOCK_DIAM_DEFAULT,
   normalizeLegoFit, buildLegoPartTemplateMm, buildLegoCalibrationPlateMm,
   formatPartLabel, sortTypeKeys, legalizeMesh,
-  buildBrickPrintPlate, buildBrickLayerMesh, buildLegalizeZip,
+  buildBrickPrintPlate, buildBrickLayerMesh, buildLegalizeZip, buildPartsOnlyZip,
 } from './mesh/legalize.js';
 import {
-  legalizeSliceMesh, buildSlicedPrintPlate, buildSlicedLayerMesh, buildSlicedZip,
+  legalizeSliceMesh, buildSlicedPrintPlate, buildSlicedLayerMesh, buildSlicedZip, buildSlicedPartsOnlyZip,
 } from './mesh/legalize-slice.js';
 
 const STATS_API = 'api/stats.php';
@@ -463,17 +463,15 @@ export function initApp() {
       });
     };
 
-    const btnPlate = document.createElement('button');
-    btnPlate.type = 'button';
-    btnPlate.className = 'btn-secondary';
-    btnPlate.textContent = t(state.lang, 'dlPlate');
-    btnPlate.onclick = () => {
+    const btnPartsZip = document.createElement('button');
+    btnPartsZip.type = 'button';
+    btnPartsZip.className = 'btn-secondary';
+    btnPartsZip.textContent = t(state.lang, 'dlPartsZip');
+    btnPartsZip.onclick = () => {
       openSupportModal(() => {
-        const plate = kit.mode === 'bricks'
-          ? buildBrickPrintPlate(kit.bricks, { studDiamMm: kit.studDiamMm, sockDiamMm: kit.sockDiamMm, bottomSockets: Boolean(kit.bottomAntistuds) })
-          : buildSlicedPrintPlate(kit.pieces);
-        triggerDownload(meshToBinarySTL(plate.mesh, 1.0), `${slug}-deska-vse.stl`);
-        pingStat('d', `plate:${kit.mode}`);
+        const zip = kit.mode === 'bricks' ? buildPartsOnlyZip(kit, `${slug}-leco`) : buildSlicedPartsOnlyZip(kit, `${slug}-leco-rez`);
+        triggerDownload(zip, `${slug}-dily-${kit.mode}.zip`, 'application/zip');
+        pingStat('d', `parts-zip:${kit.mode}`);
       });
     };
 
@@ -493,7 +491,7 @@ export function initApp() {
     };
 
     dlEl.appendChild(btnZip);
-    dlEl.appendChild(btnPlate);
+    dlEl.appendChild(btnPartsZip);
     dlEl.appendChild(btnLayer);
   }
 

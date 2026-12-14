@@ -1766,17 +1766,39 @@ export function buildZipArchive(entries) {
   return out;
 }
 
+export function buildPartsOnlyZip(kit, tag = 'stl2leco-leco') {
+  const fitOpts = { studDiamMm: kit.studDiamMm, sockDiamMm: kit.sockDiamMm, bottomSockets: Boolean(kit.bottomAntistuds) };
+  const entries = [{ name: 'soupiska-a-navod-BOM.txt', data: buildBomText(kit) }];
+  for (const tk of kit.uniqueTypes) {
+    const [kind, dims] = tk.split(':');
+    const [w, l] = dims.split('x').map(Number);
+    const tpl = (kind === 'brick' || kind === 'brick_smooth' || kind === 'plate' || kind === 'tile')
+      ? buildLegoPartTemplateMm(kind, l, w, '+y', fitOpts)
+      : buildLegoSlopeTemplateMm(kind, w, '+y', fitOpts);
+    const cnt = kit.bomTotal.get(tk) || 0;
+    entries.push({
+      name: `dily/${partFileSlug(tk)}_${cnt}ks.stl`,
+      data: meshToBinarySTL(tpl, 1.0, { headerText: `stl2leco LECO ${tk} (${cnt}x)` }),
+    });
+  }
+  return buildZipArchive(entries);
+}
+
 export function buildLegalizeZip(kit, tag = 'stl2leco-leco') {
   const fitOpts = { studDiamMm: kit.studDiamMm, sockDiamMm: kit.sockDiamMm, bottomSockets: Boolean(kit.bottomAntistuds) };
   const entries = [];
   entries.push({ name: 'soupiska-a-navod-BOM.txt', data: buildBomText(kit) });
 
-  // 1. Full build plate (all pieces flat on Z=0)
-  const fullPlate = buildBrickPrintPlate(kit.bricks, fitOpts);
-  entries.push({
-    name: `desky/${tag}-deska-vse.stl`,
-    data: meshToBinarySTL(fullPlate.mesh, 1.0, { headerText: `stl2leco lecalizuj ${tag} plate-all (${fullPlate.count} pcs)` }),
-  });
+  // 1. Full build plates (auto-split into <= 205×205 mm printer beds!)
+  const fullPlates = buildBrickPrintPlates(kit.bricks, { maxW: 205, maxD: 205, ...fitOpts });
+  for (let pi = 0; pi < fullPlates.length; pi++) {
+    const p = fullPlates[pi];
+    const suf = fullPlates.length > 1 ? `-p${pi + 1}` : '';
+    entries.push({
+      name: `desky/${tag}-deska-vse${suf}.stl`,
+      data: meshToBinarySTL(p.mesh, 1.0, { headerText: `stl2leco lecalizuj ${tag} plate-all${suf} (${p.count} pcs)` }),
+    });
+  }
 
   // 2. Per-color print plates (auto-split into <= 205×205 mm printer beds!)
   for (const mKey of ['concrete', 'metal', 'grass']) {
