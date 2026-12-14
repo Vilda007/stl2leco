@@ -108,11 +108,17 @@ for (const id of ['pyramid', 'house', 'cone', 'cube']) {
   const zip1 = buildLegalizeZip(kit1, id);
   assert.ok(zip1.byteLength > 500);
 
-  const kit2 = legalizeSliceMesh(s.mesh, { name: s.name, roofStuds: false });
+  const kit2 = legalizeSliceMesh(s.mesh, { name: s.name, roofStuds: false, bottomAntistuds: false });
   assert.ok(kit2 && kit2.totalPieces > 0, `Mode 2 failed on ${id}`);
   assert.ok(kit2.coneLogosPlaced > 0, `Mode 2 placed 0 cone logos on ${id}`);
   for (const p of kit2.pieces) {
     assertWatertight(p.mesh, `Mode 2 piece ${p.code} (${id})`);
+  }
+  const kit2Bot = legalizeSliceMesh(s.mesh, { name: s.name, roofStuds: false, bottomAntistuds: true });
+  const layer0BotSockets = kit2Bot.pieces.filter(p => p.iz === 0).reduce((acc, p) => acc + p.botSockets, 0);
+  assert.ok(layer0BotSockets > 0, `Mode 2 bottomAntistuds produced 0 bottom sockets on ${id}`);
+  for (const p of kit2Bot.pieces) {
+    assertWatertight(p.mesh, `Mode 2 bottomAntistuds piece ${p.code} (${id})`);
   }
   const plate2 = buildSlicedPrintPlate(kit2.pieces);
   assertWatertight(plate2.mesh, `Mode 2 plate (${id})`);
@@ -121,7 +127,7 @@ for (const id of ['pyramid', 'house', 'cone', 'cube']) {
   const zip2 = buildSlicedZip(kit2, id);
   assert.ok(zip2.byteLength > 500);
 
-  console.log(`   OK [${id}]: Mode1=${kit1.totalBricks} bricks (0 unconnected), Mode2=${kit2.totalPieces} pieces (${kit2.coneLogosPlaced} cone logos)`);
+  console.log(`   OK [${id}]: Mode1=${kit1.totalBricks} bricks (0 unconnected), Mode2=${kit2.totalPieces} pieces (${kit2.coneLogosPlaced} cone logos, ${layer0BotSockets} bottom anti-studs when enabled)`);
 }
 
 console.log('\nALL QA CHECKS PASSED!');

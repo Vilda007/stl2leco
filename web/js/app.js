@@ -71,6 +71,7 @@ export function initApp() {
     explodePct: 0,
     distinctColors: true,
     roofStuds: false,
+    bottomAntistuds: false,
     hollowInterior: true,
     studDiamMm: LEGO_STUD_DIAM_DEFAULT,
     sockDiamMm: LEGO_SOCK_DIAM_DEFAULT,
@@ -170,10 +171,10 @@ export function initApp() {
         const b = kit.bricks[i];
         if (b.step + 1 > maxLayer) continue;
 
-        const gk = `${b.kind}_${b.sx}x${b.sy}_${b.dir || ''}_${fitOpts.studDiamMm}_${fitOpts.sockDiamMm}`;
+        const gk = `${b.kind}_${b.sx}x${b.sy}_${b.dir || ''}_${b.iz > 0 || kit.bottomAntistuds ? 'bs' : 'bf'}_${fitOpts.studDiamMm}_${fitOpts.sockDiamMm}`;
         let geo = tplGeoCache.get(gk);
         if (!geo) {
-          const tplMb = buildLegoPartTemplateMm(b.kind, b.sx, b.sy, b.dir || '+y', fitOpts);
+          const tplMb = buildLegoPartTemplateMm(b.kind, b.sx, b.sy, b.dir || '+y', { ...fitOpts, bottomSockets: b.iz > 0 || Boolean(kit.bottomAntistuds) });
           geo = mbToThreeGeometry(tplMb);
           tplGeoCache.set(gk, geo);
         }
@@ -238,6 +239,7 @@ export function initApp() {
       const opts = {
         name: state.rawName,
         roofStuds: state.roofStuds,
+        bottomAntistuds: state.bottomAntistuds,
         hollowInterior: state.hollowInterior,
         studDiamMm: state.studDiamMm,
         sockDiamMm: state.sockDiamMm,
@@ -324,7 +326,7 @@ export function initApp() {
     btnPlate.textContent = '⬇ Vše na jedné tiskové desce (.stl)';
     btnPlate.onclick = () => {
       const plate = kit.mode === 'bricks'
-        ? buildBrickPrintPlate(kit.bricks, { studDiamMm: kit.studDiamMm, sockDiamMm: kit.sockDiamMm })
+        ? buildBrickPrintPlate(kit.bricks, { studDiamMm: kit.studDiamMm, sockDiamMm: kit.sockDiamMm, bottomSockets: Boolean(kit.bottomAntistuds) })
         : buildSlicedPrintPlate(kit.pieces);
       triggerDownload(meshToBinarySTL(plate.mesh, 1.0), `${slug}-deska-vse.stl`);
       pingStat('d', `plate:${kit.mode}`);
@@ -502,6 +504,7 @@ export function initApp() {
 
   document.getElementById('leg-distinct-colors').addEventListener('change', (e) => { state.distinctColors = e.target.checked; renderScene(); });
   document.getElementById('leg-roof-studs').addEventListener('change', (e) => { state.roofStuds = e.target.checked; rebuildLeco(); });
+  document.getElementById('leg-bottom-antistuds').addEventListener('change', (e) => { state.bottomAntistuds = e.target.checked; rebuildLeco(); });
   document.getElementById('leg-hollow').addEventListener('change', (e) => { state.hollowInterior = e.target.checked; rebuildLeco(); });
 
   const studSlider = document.getElementById('leg-stud-slider');

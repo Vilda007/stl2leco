@@ -3074,6 +3074,7 @@ function carveConeLogoOnBottom(mb, botJointPts = [], sockR = LEGO_SOCK_R) {
 export function legalizeSliceMesh(mb, opts = {}) {
   const fit = normalizeLegoFit(opts);
   const roofStudsOpt = Boolean(opts.roofStuds);
+  const bottomAntistudsOpt = Boolean(opts.bottomAntistuds);
   const matName = opts.mat || 'concrete';
   const modelName = opts.name || 'Nahraný 3D model';
 
@@ -3181,6 +3182,24 @@ export function legalizeSliceMesh(mb, opts = {}) {
             mbCur = resB.mesh;
             botSockets = resB.studCount;
             botJointPts = resB.jointPts || [];
+          } else if (bottomAntistudsOpt) {
+            const bbb0 = meshBBox(mbCur);
+            const candBotPts = [];
+            const gx0 = originX + Math.ceil((bbb0.minX + fit.sockR + 0.35 - originX) / LEGO_BRICK_PITCH) * LEGO_BRICK_PITCH;
+            const gy0 = originY + Math.ceil((bbb0.minY + fit.sockR + 0.35 - originY) / LEGO_BRICK_PITCH) * LEGO_BRICK_PITCH;
+            for (let gx = gx0; gx <= bbb0.maxX - fit.sockR - 0.35; gx += LEGO_BRICK_PITCH) {
+              for (let gy = gy0; gy <= bbb0.maxY - fit.sockR - 0.35; gy += LEGO_BRICK_PITCH) {
+                candBotPts.push([gx, gy]);
+              }
+            }
+            if (candBotPts.length) {
+              const resB = carveSocketsIntoCoplanarBottom(mbCur, gMinZ, candBotPts, fit);
+              if (resB.studCount > 0 && resB.mesh.verifyManifold().watertight) {
+                mbCur = resB.mesh;
+                botSockets = resB.studCount;
+                botJointPts = resB.jointPts || [];
+              }
+            }
           }
           if (L.zTopCut !== null) {
             const resT = clipMeshByPlane(mbCur, 2, L.zTopCut, false, {

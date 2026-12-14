@@ -141,6 +141,10 @@
               <input type="checkbox" id="leg-roof-studs">
               <strong>Study na horní ploše</strong>
             </label>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:.84rem;cursor:pointer" title="Zapne generování anti-studů na spodních dílcích, které leží na podložce">
+              <input type="checkbox" id="leg-bottom-antistuds">
+              <strong>Anti-study na spodní ploše</strong>
+            </label>
             <label id="hollow-wrap" style="display:inline-flex;align-items:center;gap:6px;font-size:.84rem;cursor:pointer" title="U velkých plných modelů vydlabe hluboké jádro pro úsporu filamentu">
               <input type="checkbox" id="leg-hollow" checked>
               <span>Vydlabat vnitřní jádro (úspora filamentu)</span>
@@ -274,7 +278,7 @@
 </footer>
 
 <script type="module">
-  import('./js/app.js?v=202612141300')
+  import('./js/app.js?v=202612141320')
     .then(m => m.initApp())
     .catch(err => {
       console.error('STL2LEČO init error:', err);
