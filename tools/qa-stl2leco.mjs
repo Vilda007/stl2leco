@@ -187,7 +187,22 @@ console.log('6. Testing Mode 2 edge-case geometries (sharp spire, stepped twin-t
     }
   }
 
-  console.log(`   OK: Spire (${kSpire.totalPieces} pcs), Twin-turret L-castle, Flat 1-layer tile (${kFlat.totalPieces} pc), and 2x multi-column models all 100% watertight, mated, and cone-stamped.`);
+  // 6e. Hollow room with 14.3 mm floor + 4.0 mm thin interior fin (<5.2 mm anti-stud) -> verifies NO thin floor wafer & sub-patch hole weld!
+  const hollowRoom = new MeshBuilder(1e-4);
+  hollowRoom.addBox(-32, -24, 0, 32, 24, 14.3); // solid base + room floor at Z=14.3
+  hollowRoom.addBox(-32, -24, 14.2, -22, 24, 38.0); // left thick wall
+  hollowRoom.addBox(22, -24, 14.2, 32, 24, 38.0);   // right thick wall
+  hollowRoom.addBox(-2, -10, 14.2, 2, 10, 38.0);    // 4.0 mm thin freestanding central column (narrower than anti-stud -> must weld, 0 orphans!)
+  const kRoom = legalizeSliceMesh(hollowRoom, { name: 'HollowRoom', roofStuds: false, bottomAntistuds: false });
+  assertValidMode2Kit(kRoom, 'hollow-room-thin-fin');
+  // Ensure Z-cut did NOT land within 4.0 mm below room floor Z=14.3
+  for (const p of kRoom.pieces) {
+    if (p.zBotCut !== null) {
+      assert.ok(p.zBotCut <= 9.8 || p.zBotCut >= 18.0, `Expected Z-cut clear of Z=14.3 room floor, got zBotCut=${p.zBotCut}`);
+    }
+  }
+
+  console.log(`   OK: Spire (${kSpire.totalPieces} pcs), Twin-turret L-castle, Flat 1-layer tile (${kFlat.totalPieces} pc), 2x multi-column models, and Hollow-room thin-fin weld (${kRoom.totalPieces} pcs) all 100% watertight, mated, and cone-stamped.`);
 }
 
 console.log('\nALL QA CHECKS PASSED!');

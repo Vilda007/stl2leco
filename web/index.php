@@ -17,13 +17,13 @@
 <meta property="og:url" content="https://klepeto.kuzelovi.cz/leco/">
 <meta property="og:title" content="STL2LEČO — 3D STL / OBJ / 3MF to LEČO Brick Converter">
 <meta property="og:description" content="Upload any 3D model and convert it into real LEČO bricks or exact interlocking sliced parts with 3D layer & exploded preview.">
-<meta property="og:image" content="https://klepeto.kuzelovi.cz/leco/og-preview.png">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
+<meta property="og:image" content="https://klepeto.kuzelovi.cz/leco/og-preview.png?v=202612141650">
+<meta property="og:image:width" content="1563">
+<meta property="og:image:height" content="602">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="STL2LEČO — 3D to LEČO Brick Converter">
 <meta name="twitter:description" content="Online STL/OBJ/3MF to LEČO brickifier & exact interlocking slicer with shrinkage calibration.">
-<meta name="twitter:image" content="https://klepeto.kuzelovi.cz/leco/og-preview.png">
+<meta name="twitter:image" content="https://klepeto.kuzelovi.cz/leco/og-preview.png?v=202612141650">
 <meta name="theme-color" content="#11151b">
 <link rel="stylesheet" href="style.css?v=202612141355">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -313,7 +313,7 @@
 </footer>
 
 <script type="module">
-  import('./js/app.js?v=202612141545')
+  import('./js/app.js?v=202612141645')
     .then(m => m.initApp())
     .catch(err => {
       console.error('STL2LEČO init error:', err);
