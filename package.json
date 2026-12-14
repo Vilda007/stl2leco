@@ -1,0 +1,11 @@
+{
+  "name": "stl2leco",
+  "version": "1.0.0",
+  "private": false,
+  "type": "module",
+  "description": "Online 3D STL/OBJ/3MF to LEČO (LEGO-compatible) brickifier & interlocking slicer",
+  "scripts": {
+    "serve": "node tools/serve-web.mjs",
+    "qa": "node tools/qa-stl2leco.mjs"
+  }
+}

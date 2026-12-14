@@ -1,0 +1,9 @@
+# Lokální a dočasné soubory
+.env.local
+.env
+node_modules/
+*-ftp-backups/
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
