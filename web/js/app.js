@@ -3,18 +3,18 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-import { detectLanguage, saveLanguage, t } from './i18n.js?v=202612141425';
-import { parse3DFile, computeMeshBBox, transformMeshToMm, buildSampleModel } from './mesh/mesh-loader.js';
-import { meshToBinarySTL, triggerDownload } from './mesh/stl-exporter.js';
+import { detectLanguage, saveLanguage, t } from './i18n.js?v=202612141430';
+import { parse3DFile, computeMeshBBox, transformMeshToMm, buildSampleModel } from './mesh/mesh-loader.js?v=202612141430';
+import { meshToBinarySTL, triggerDownload } from './mesh/stl-exporter.js?v=202612141430';
 import {
   LEGO_STUD_DIAM_DEFAULT, LEGO_SOCK_DIAM_DEFAULT,
   normalizeLegoFit, buildLegoPartTemplateMm, buildLegoCalibrationPlateMm,
   formatPartLabel, sortTypeKeys, legalizeMesh,
   buildBrickPrintPlate, buildBrickLayerMesh, buildLegalizeZip, buildPartsOnlyZip,
-} from './mesh/legalize.js';
+} from './mesh/legalize.js?v=202612141430';
 import {
   legalizeSliceMesh, buildSlicedPrintPlate, buildSlicedLayerMesh, buildSlicedZip, buildSlicedPartsOnlyZip,
-} from './mesh/legalize-slice.js';
+} from './mesh/legalize-slice.js?v=202612141430';
 
 const STATS_API = 'api/stats.php';
 

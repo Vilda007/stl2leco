@@ -15,7 +15,7 @@ import {
 } from '../geometry/polygon-ops.js';
 import {
   findConeLogoPlacement, extrudeConeLogoRecesses, CONE_LOGO_DEPTH,
-} from '../geometry/cone-logo.js';
+} from '../geometry/cone-logo.js?v=202612141430';
 import { meshToBinarySTL } from './stl-exporter.js';
 import {
   LEGO_BRICK_PITCH, LEGO_PLATE_H, LEGO_STUD_R, LEGO_STUD_H, LEGO_SOCK_R, LEGO_SOCK_H, LEGO_SLOPE_SOCK_H, LEGO_STUD_SEGS,
