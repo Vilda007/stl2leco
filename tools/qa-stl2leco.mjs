@@ -102,12 +102,14 @@ function assertValidMode2Kit(kit2, label) {
   assert.equal(kit2.interlockAudit.outsideStuds, 0, `Mode 2 outsideStuds=${kit2.interlockAudit.outsideStuds} on ${label}`);
   assert.equal(kit2.interlockAudit.exposedSockets, 0, `Mode 2 exposedSockets=${kit2.interlockAudit.exposedSockets} on ${label}`);
   if (label.startsWith('cone ')) {
-    const p1 = kit2.pieces[1];
+    const p1 = kit2.pieces.find(p => p.iz === 1);
+    assert.ok(p1, 'Expected layer 1 piece on cone');
     const pts = p1.botJointPts || [];
-    assert.equal(pts.length, 4, `Expected symmetric 2x2 (4) sockets on cone, got ${pts.length}`);
-    for (const [bx, by] of pts) {
-      assert.ok(pts.some(([ox, oy]) => Math.abs(ox + bx) < 0.05 && Math.abs(oy - by) < 0.05), `Asymmetric cone X joint at (${bx}, ${by})`);
-      assert.ok(pts.some(([ox, oy]) => Math.abs(ox - bx) < 0.05 && Math.abs(oy + by) < 0.05), `Asymmetric cone Y joint at (${bx}, ${by})`);
+    assert.ok(pts.length >= 4, `Expected >=4 symmetric sockets on cone layer 1, got ${pts.length}`);
+    const allLayer1Pts = kit2.pieces.filter(p => p.iz === 1).flatMap(p => p.botJointPts || []);
+    for (const [bx, by] of allLayer1Pts) {
+      assert.ok(allLayer1Pts.some(([ox, oy]) => Math.abs(ox + bx) < 0.05 && Math.abs(oy - by) < 0.05), `Asymmetric cone X joint at (${bx}, ${by})`);
+      assert.ok(allLayer1Pts.some(([ox, oy]) => Math.abs(ox - bx) < 0.05 && Math.abs(oy + by) < 0.05), `Asymmetric cone Y joint at (${bx}, ${by})`);
     }
   }
   for (const p of kit2.pieces) {

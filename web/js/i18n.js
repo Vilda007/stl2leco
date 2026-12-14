@@ -62,7 +62,7 @@ export const I18N = {
     samplePyramid: 'Pyramida',
     sampleHouse: 'Domek',
     sampleCone: 'Dopravní kužel',
-    sampleCube: 'Kostka 4×4',
+    sampleCube: 'Kostka 6×6',
     lblUnitsScale: '2. Jednotky & velikost modelu',
     unitMm: 'mm (1×)',
     unitCm: 'cm (10×)',
@@ -112,7 +112,7 @@ export const I18N = {
     popupAccounts: '<strong>CZK účet:</strong> <code>3301332010/3030</code> (Air Bank)<br><strong>IBAN:</strong> <code>CZ18 3030 0000 0033 0133 2010</code><br><strong>BIC:</strong> <code>AIRACZPP</code> · Zpráva: <code>STL2LECO</code>',
     popupYes: 'Určitě přispěju',
     popupNo: 'Kašlu na to',
-    sampleNames: { pyramid: 'Pyramida', house: 'Domek', cone: 'Dopravní kužel', cube: 'Kostka 4×4' },
+    sampleNames: { pyramid: 'Pyramida', house: 'Domek', cone: 'Dopravní kužel', cube: 'Kostka 6×6' },
   },
   en: {
     pageTitle: 'STL2LEČO — 3D STL / OBJ / 3MF to LEČO Brick Converter & Slicer',
@@ -160,7 +160,7 @@ export const I18N = {
     samplePyramid: 'Pyramid',
     sampleHouse: 'House',
     sampleCone: 'Traffic Cone',
-    sampleCube: '4×4 Cube',
+    sampleCube: '6×6 Cube',
     lblUnitsScale: '2. Units & Model Size',
     unitMm: 'mm (1×)',
     unitCm: 'cm (10×)',
@@ -210,7 +210,7 @@ export const I18N = {
     popupAccounts: '<strong>EUR account:</strong> <code>3301332037/3030</code><br><strong>IBAN:</strong> <code>CZ65 3030 0000 0033 0133 2037</code> · <strong>BIC:</strong> <code>AIRACZPP</code><br><strong>USD account:</strong> <code>3301332045/3030</code><br><strong>IBAN:</strong> <code>CZ43 3030 0000 0033 0133 2045</code> · <strong>BIC:</strong> <code>AIRACZPP</code>',
     popupYes: "I'll definitely donate",
     popupNo: 'No, thanks',
-    sampleNames: { pyramid: 'Pyramid', house: 'House', cone: 'Traffic Cone', cube: '4×4 Cube' },
+    sampleNames: { pyramid: 'Pyramid', house: 'House', cone: 'Traffic Cone', cube: '6×6 Cube' },
   },
 };
 

@@ -362,19 +362,19 @@ export function transformMeshToMm(rawMb, {
 export function buildSampleModel(id = 'pyramid') {
   const mb = new MeshBuilder(1e-4);
   if (id === 'cube') {
-    // 32 × 32 × 19.2 mm (4×4 studs × 2 bricks tall)
-    mb.addBox(-16, -16, 0, 16, 16, 19.2);
-    return { name: 'Ukázka: Kostka 32×32×19,2 mm', mesh: mb, format: 'Ukázkový 3D model' };
+    // 48 × 48 × 28.8 mm (6×6 studs × 3 bricks tall; 150% of 32×32×19.2)
+    mb.addBox(-24, -24, 0, 24, 24, 28.8);
+    return { name: 'Ukázka: Kostka 48×48×28,8 mm', mesh: mb, format: 'Ukázkový 3D model' };
   }
   if (id === 'cone') {
-    // Stylized traffic cone (base 48×48×5 mm + tapered cone 38 mm tall)
-    mb.addBox(-24, -24, 0, 24, 24, 5.0);
-    mb.addLimb([0, 0, 4.9], [0, 0, 44.0], 17.5, 4.5, 24);
-    return { name: 'Ukázka: Dopravní kužel (48×48×44 mm)', mesh: mb, format: 'Ukázkový 3D model' };
+    // Stylized traffic cone (base 72×72×7.5 mm + tapered cone up to 66 mm; 150%)
+    mb.addBox(-36, -36, 0, 36, 36, 7.5);
+    mb.addLimb([0, 0, 7.35], [0, 0, 66.0], 26.25, 6.75, 24);
+    return { name: 'Ukázka: Dopravní kužel (72×72×66 mm)', mesh: mb, format: 'Ukázkový 3D model' };
   }
   if (id === 'house') {
-    // Little house 48×40×38 mm with pitched roof
-    const W = 48, D = 40, wallH = 22.4, peakH = 38.4;
+    // Little house 72×60×57.6 mm with pitched roof (150%)
+    const W = 72, D = 60, wallH = 33.6, peakH = 57.6;
     const x0 = -W / 2, x1 = W / 2, y0 = -D / 2, y1 = D / 2;
     const tri = (a, b, c) => mb.addTri(mb.addVertex(...a), mb.addVertex(...b), mb.addVertex(...c));
     // Bottom
@@ -397,10 +397,10 @@ export function buildSampleModel(id = 'pyramid') {
     tri([x0, y0, wallH], [0, y1, peakH], [x0, y1, wallH]);
     tri([0, y0, peakH], [x1, y0, wallH], [x1, y1, wallH]);
     tri([0, y0, peakH], [x1, y1, wallH], [0, y1, peakH]);
-    return { name: 'Ukázka: Domek se sedlovou střechou (48×40×38 mm)', mesh: mb, format: 'Ukázkový 3D model' };
+    return { name: 'Ukázka: Domek se sedlovou střechou (72×60×57,6 mm)', mesh: mb, format: 'Ukázkový 3D model' };
   }
-  // Default: 'pyramid' (48 × 48 × 32 mm truncated pyramid)
-  const b = 24, t = 6, h = 32;
+  // Default: 'pyramid' (72 × 72 × 48 mm truncated pyramid; 150%)
+  const b = 36, t = 9, h = 48;
   const tri = (a, b2, c) => mb.addTri(mb.addVertex(...a), mb.addVertex(...b2), mb.addVertex(...c));
   tri([-b, -b, 0], [b, b, 0], [b, -b, 0]);
   tri([-b, -b, 0], [-b, b, 0], [b, b, 0]);
@@ -414,5 +414,5 @@ export function buildSampleModel(id = 'pyramid') {
   tri([b, b, 0], [-t, t, h], [t, t, h]);
   tri([-b, b, 0], [-b, -b, 0], [-t, -t, h]);
   tri([-b, b, 0], [-t, -t, h], [-t, t, h]);
-  return { name: 'Ukázka: Pyramida (48×48×32 mm)', mesh: mb, format: 'Ukázkový 3D model' };
+  return { name: 'Ukázka: Pyramida (72×72×48 mm)', mesh: mb, format: 'Ukázkový 3D model' };
 }

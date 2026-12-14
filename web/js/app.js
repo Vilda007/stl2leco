@@ -3,8 +3,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-import { detectLanguage, saveLanguage, t } from './i18n.js?v=202612141430';
-import { parse3DFile, computeMeshBBox, transformMeshToMm, buildSampleModel } from './mesh/mesh-loader.js?v=202612141430';
+import { detectLanguage, saveLanguage, t } from './i18n.js?v=202612141730';
+import { parse3DFile, computeMeshBBox, transformMeshToMm, buildSampleModel } from './mesh/mesh-loader.js?v=202612141730';
 import { meshToBinarySTL, triggerDownload } from './mesh/stl-exporter.js?v=202612141430';
 import {
   LEGO_STUD_DIAM_DEFAULT, LEGO_SOCK_DIAM_DEFAULT,
