@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-import { detectLanguage, saveLanguage, t } from './i18n.js?v=202612141355';
+import { detectLanguage, saveLanguage, t } from './i18n.js?v=202612141405';
 import { parse3DFile, computeMeshBBox, transformMeshToMm, buildSampleModel } from './mesh/mesh-loader.js';
 import { meshToBinarySTL, triggerDownload } from './mesh/stl-exporter.js';
 import {
@@ -69,10 +69,10 @@ export function initApp() {
     rotZ: 0,
     baseColor: 0xe3b22b, // Default yellow
     viewMode: 'leco',    // 'leco' | 'original'
-    legMode: 'bricks',   // 'bricks' | 'slice'
+    legMode: 'slice',    // 'slice' (#1 default) | 'bricks' (#2)
     fullwidth: false,
     layerMax: 1,
-    explodePct: 0,
+    explodePct: 34,
     distinctColors: true,
     roofStuds: false,
     bottomAntistuds: false,
@@ -156,19 +156,28 @@ export function initApp() {
 
   // --- Support Modal ---
   const supportModal = document.getElementById('support-modal');
-  function openSupportModal() {
+  let pendingDownload = null;
+  function openSupportModal(onDone = null) {
+    if (onDone) pendingDownload = onDone;
     if (supportModal && typeof supportModal.showModal === 'function' && !supportModal.open) {
       supportModal.showModal();
+    } else if (pendingDownload) {
+      const fn = pendingDownload;
+      pendingDownload = null;
+      fn();
     }
   }
-  document.getElementById('support-yes').addEventListener('click', () => {
-    pingStat('d', 'support:yes');
+  const finishSupportModal = (statKey) => {
+    pingStat('d', statKey);
     if (supportModal.open) supportModal.close();
-  });
-  document.getElementById('support-no').addEventListener('click', () => {
-    pingStat('d', 'support:no');
-    if (supportModal.open) supportModal.close();
-  });
+    if (pendingDownload) {
+      const fn = pendingDownload;
+      pendingDownload = null;
+      fn();
+    }
+  };
+  document.getElementById('support-yes').addEventListener('click', () => finishSupportModal('support:yes'));
+  document.getElementById('support-no').addEventListener('click', () => finishSupportModal('support:no'));
   // Show automatically after 5 minutes on the page
   let timerTriggered = false;
   setTimeout(() => {
@@ -400,10 +409,11 @@ export function initApp() {
     btnZip.className = 'btn-primary';
     btnZip.textContent = t(state.lang, 'dlZip');
     btnZip.onclick = () => {
-      const zip = kit.mode === 'bricks' ? buildLegalizeZip(kit, `${slug}-leco`) : buildSlicedZip(kit, `${slug}-leco-rez`);
-      triggerDownload(zip, `${slug}-leco-${kit.mode}.zip`, 'application/zip');
-      pingStat('d', `zip:${kit.mode}`);
-      openSupportModal();
+      openSupportModal(() => {
+        const zip = kit.mode === 'bricks' ? buildLegalizeZip(kit, `${slug}-leco`) : buildSlicedZip(kit, `${slug}-leco-rez`);
+        triggerDownload(zip, `${slug}-leco-${kit.mode}.zip`, 'application/zip');
+        pingStat('d', `zip:${kit.mode}`);
+      });
     };
 
     const btnPlate = document.createElement('button');
@@ -411,25 +421,28 @@ export function initApp() {
     btnPlate.className = 'btn-secondary';
     btnPlate.textContent = t(state.lang, 'dlPlate');
     btnPlate.onclick = () => {
-      const plate = kit.mode === 'bricks'
-        ? buildBrickPrintPlate(kit.bricks, { studDiamMm: kit.studDiamMm, sockDiamMm: kit.sockDiamMm, bottomSockets: Boolean(kit.bottomAntistuds) })
-        : buildSlicedPrintPlate(kit.pieces);
-      triggerDownload(meshToBinarySTL(plate.mesh, 1.0), `${slug}-deska-vse.stl`);
-      pingStat('d', `plate:${kit.mode}`);
-      openSupportModal();
+      openSupportModal(() => {
+        const plate = kit.mode === 'bricks'
+          ? buildBrickPrintPlate(kit.bricks, { studDiamMm: kit.studDiamMm, sockDiamMm: kit.sockDiamMm, bottomSockets: Boolean(kit.bottomAntistuds) })
+          : buildSlicedPrintPlate(kit.pieces);
+        triggerDownload(meshToBinarySTL(plate.mesh, 1.0), `${slug}-deska-vse.stl`);
+        pingStat('d', `plate:${kit.mode}`);
+      });
     };
 
     const btnLayer = document.createElement('button');
     btnLayer.type = 'button';
     btnLayer.textContent = t(state.lang, 'dlLayer', { n: state.layerMax });
     btnLayer.onclick = () => {
-      const idx = state.layerMax - 1;
-      const layer = kit.mode === 'bricks'
-        ? buildBrickLayerMesh(kit, idx)
-        : buildSlicedLayerMesh(kit, idx);
-      triggerDownload(meshToBinarySTL(layer.mesh, 1.0), `${slug}-vrstva-${String(state.layerMax).padStart(2, '0')}.stl`);
-      pingStat('d', `layer:${kit.mode}`);
-      openSupportModal();
+      const layerNum = state.layerMax;
+      openSupportModal(() => {
+        const idx = layerNum - 1;
+        const layer = kit.mode === 'bricks'
+          ? buildBrickLayerMesh(kit, idx)
+          : buildSlicedLayerMesh(kit, idx);
+        triggerDownload(meshToBinarySTL(layer.mesh, 1.0), `${slug}-vrstva-${String(layerNum).padStart(2, '0')}.stl`);
+        pingStat('d', `layer:${kit.mode}`);
+      });
     };
 
     dlEl.appendChild(btnZip);
@@ -633,10 +646,11 @@ export function initApp() {
   });
 
   document.getElementById('btn-leg-calib').addEventListener('click', () => {
-    const plate = buildLegoCalibrationPlateMm();
-    triggerDownload(meshToBinarySTL(plate.mesh, 1.0, { headerText: 'stl2leco LECO calibration plate 4.5-5.5mm' }), 'stl2leco-kalibracni-sada-4.5-5.5mm.stl');
-    pingStat('d', 'calib-kit');
-    openSupportModal();
+    openSupportModal(() => {
+      const plate = buildLegoCalibrationPlateMm();
+      triggerDownload(meshToBinarySTL(plate.mesh, 1.0, { headerText: 'stl2leco LECO calibration plate 4.5-5.5mm' }), 'stl2leco-kalibracni-sada-4.5-5.5mm.stl');
+      pingStat('d', 'calib-kit');
+    });
   });
 
   // --- Keyboard shortcuts ---
@@ -645,8 +659,8 @@ export function initApp() {
     if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
     if (k === '1') setViewMode('original');
-    else if (k === '2') setLegMode('bricks');
-    else if (k === '3') setLegMode('slice');
+    else if (k === '2') setLegMode('slice');
+    else if (k === '3') setLegMode('bricks');
     else if (k === 'd') setCameraPreset('3d');
     else if (k === 't') setCameraPreset('top');
     else if (k === 'f') setCameraPreset('front');

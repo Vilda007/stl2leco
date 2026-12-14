@@ -117,8 +117,8 @@
         </div>
 
         <div class="btn-row" id="legalize-mode-row" style="margin-bottom:10px">
-          <button type="button" data-legmode="bricks" class="active" data-i18n="modeBricks" title="[2]"></button>
-          <button type="button" data-legmode="slice" data-i18n="modeSlice" title="[3]"></button>
+          <button type="button" data-legmode="slice" class="active" data-i18n="modeSlice" title="[2]"></button>
+          <button type="button" data-legmode="bricks" data-i18n="modeBricks" title="[3]"></button>
         </div>
 
         <div class="legalize-controls">
@@ -133,8 +133,8 @@
 
           <div class="legalize-row">
             <span style="min-width:118px;font-weight:600" data-i18n="lblExplode"></span>
-            <input type="range" id="leg-explode-slider" min="0" max="100" step="2" value="0">
-            <strong id="leg-explode-val" style="min-width:44px;text-align:right;font-family:var(--mono)">0 %</strong>
+            <input type="range" id="leg-explode-slider" min="0" max="100" step="2" value="34">
+            <strong id="leg-explode-val" style="min-width:44px;text-align:right;font-family:var(--mono)">34 %</strong>
             <button type="button" id="leg-explode-toggle" style="padding:4px 10px;font-size:.8rem" data-i18n="btnExplode"></button>
             <label style="display:inline-flex;align-items:center;gap:5px;font-size:.8rem;color:var(--text-dim);cursor:pointer;margin-left:auto">
               <input type="checkbox" id="leg-distinct-colors" checked> <span data-i18n="lblDistinct"></span>
@@ -150,7 +150,7 @@
               <input type="checkbox" id="leg-bottom-antistuds">
               <strong data-i18n="lblBottomAntistuds"></strong>
             </label>
-            <label id="hollow-wrap" style="display:inline-flex;align-items:center;gap:6px;font-size:.84rem;cursor:pointer">
+            <label id="hollow-wrap" style="display:none;align-items:center;gap:6px;font-size:.84rem;cursor:pointer">
               <input type="checkbox" id="leg-hollow" checked>
               <span data-i18n="lblHollow"></span>
             </label>
@@ -292,7 +292,7 @@
 </footer>
 
 <script type="module">
-  import('./js/app.js?v=202612141355')
+  import('./js/app.js?v=202612141405')
     .then(m => m.initApp())
     .catch(err => {
       console.error('STL2LEČO init error:', err);

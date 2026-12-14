@@ -638,6 +638,8 @@ table.variants tr.hl td:first-child { border-left: 3px solid var(--accent); font
   color: var(--text-dim);
 }
 dialog.support-modal {
+  position: fixed;
+  margin: auto;
   max-width: 520px;
   width: 92vw;
   background: #171c24;
