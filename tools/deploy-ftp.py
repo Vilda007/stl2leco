@@ -37,6 +37,7 @@ DEFAULT_WEB_FILES = [
     'og-preview.png',
     'podpora-qr.jpg',
     'js/app.js',
+    'js/i18n.js',
     'js/geometry/polygon-ops.js',
     'js/geometry/font-arial-black.js',
     'js/geometry/bottom-stamp.js',

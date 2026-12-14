@@ -61,6 +61,8 @@ $started = (int)$st['started'];
   <div class="stat-kpis" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin:20px 0">
     <div class="panel"><div class="cfg-label">Celkem zobrazení</div><strong style="font-size:1.8rem"><?php echo (int)$totViews; ?></strong></div>
     <div class="panel"><div class="cfg-label">Celkem akcí &amp; stažení</div><strong style="font-size:1.8rem"><?php echo (int)$totDls; ?></strong></div>
+    <div class="panel"><div class="cfg-label">Výzva: „Určitě přispěju“</div><strong style="font-size:1.8rem;color:#5ea046"><?php echo isset($dls['support:yes']) ? (int)$dls['support:yes'] : 0; ?></strong></div>
+    <div class="panel"><div class="cfg-label">Výzva: „Kašlu na to“</div><strong style="font-size:1.8rem;color:#d1493f"><?php echo isset($dls['support:no']) ? (int)$dls['support:no'] : 0; ?></strong></div>
   </div>
 
   <div class="panel" style="margin-top:18px">

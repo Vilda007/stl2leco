@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
+import { detectLanguage, saveLanguage, t } from './i18n.js?v=202612141355';
 import { parse3DFile, computeMeshBBox, transformMeshToMm, buildSampleModel } from './mesh/mesh-loader.js';
 import { meshToBinarySTL, triggerDownload } from './mesh/stl-exporter.js';
 import {
@@ -56,7 +57,9 @@ export function initApp() {
   pingStat('v', 'index');
 
   const state = {
-    rawName: 'Pyramida',
+    lang: detectLanguage(),
+    sampleId: 'cone',
+    rawName: 'Dopravní kužel',
     rawMesh: null,
     normMesh: null,
     unitScale: 1,
@@ -64,9 +67,10 @@ export function initApp() {
     rotX: 0,
     rotY: 0,
     rotZ: 0,
-    baseColor: 0x9aa3ad,
-    viewMode: 'leco',     // 'leco' | 'original'
-    legMode: 'bricks',    // 'bricks' | 'slice'
+    baseColor: 0xe3b22b, // Default yellow
+    viewMode: 'leco',    // 'leco' | 'original'
+    legMode: 'bricks',   // 'bricks' | 'slice'
+    fullwidth: false,
     layerMax: 1,
     explodePct: 0,
     distinctColors: true,
@@ -109,8 +113,16 @@ export function initApp() {
   scene.add(grid);
 
   const modelRoot = new THREE.Group();
-  modelRoot.rotation.x = -Math.PI / 2; // Z-up MeshBuilder -> Y-up Three.js
+  modelRoot.rotation.x = -Math.PI / 2;
   scene.add(modelRoot);
+
+  function resizeRenderer() {
+    const w = container.clientWidth;
+    const h = Math.max(360, container.clientHeight);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h);
+  }
 
   function animate() {
     requestAnimationFrame(animate);
@@ -118,14 +130,7 @@ export function initApp() {
     renderer.render(scene, camera);
   }
   animate();
-
-  window.addEventListener('resize', () => {
-    const w = container.clientWidth;
-    const h = Math.max(360, container.clientHeight);
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
-    renderer.setSize(w, h);
-  });
+  window.addEventListener('resize', resizeRenderer);
 
   function clearGroup(grp) {
     while (grp.children.length) {
@@ -136,7 +141,7 @@ export function initApp() {
   }
 
   function fitCamera(preset = '3d') {
-    const bb = state.normMesh ? computeMeshBBox(state.normMesh) : { w: 48, d: 48, h: 32 };
+    const bb = state.normMesh ? computeMeshBBox(state.normMesh) : { w: 48, d: 48, h: 44 };
     const radius = Math.max(30, Math.hypot(bb.w, bb.d, bb.h));
     const cy = bb.h / 2;
     controls.target.set(0, cy, 0);
@@ -147,6 +152,59 @@ export function initApp() {
     else if (preset === 'side') camera.position.set(dist, cy, 0);
     else camera.position.set(dist * 0.72, cy + dist * 0.58, dist * 0.78);
     controls.update();
+  }
+
+  // --- Support Modal ---
+  const supportModal = document.getElementById('support-modal');
+  function openSupportModal() {
+    if (supportModal && typeof supportModal.showModal === 'function' && !supportModal.open) {
+      supportModal.showModal();
+    }
+  }
+  document.getElementById('support-yes').addEventListener('click', () => {
+    pingStat('d', 'support:yes');
+    if (supportModal.open) supportModal.close();
+  });
+  document.getElementById('support-no').addEventListener('click', () => {
+    pingStat('d', 'support:no');
+    if (supportModal.open) supportModal.close();
+  });
+  // Show automatically after 5 minutes on the page
+  let timerTriggered = false;
+  setTimeout(() => {
+    if (!timerTriggered) {
+      timerTriggered = true;
+      openSupportModal();
+    }
+  }, 5 * 60 * 1000);
+
+  // --- i18n ---
+  function applyLanguage(lang) {
+    state.lang = lang;
+    saveLanguage(lang);
+    document.documentElement.lang = lang;
+    document.title = t(lang, 'pageTitle');
+    document.querySelectorAll('.lang-btn').forEach(b => b.classList.toggle('active', b.dataset.lang === lang));
+    document.querySelectorAll('[data-i18n]').forEach(el => {
+      el.textContent = t(lang, el.dataset.i18n);
+    });
+    document.querySelectorAll('[data-i18n-html]').forEach(el => {
+      el.innerHTML = t(lang, el.dataset.i18nHtml);
+    });
+    document.getElementById('sidebar-support-body').innerHTML = t(lang, 'supportHtml');
+    document.getElementById('support-modal-title').textContent = t(lang, 'popupTitle');
+    document.getElementById('support-modal-text').textContent = t(lang, 'popupText');
+    document.getElementById('support-modal-accounts').innerHTML = t(lang, 'popupAccounts');
+    document.getElementById('support-yes').textContent = t(lang, 'popupYes');
+    document.getElementById('support-no').textContent = t(lang, 'popupNo');
+    document.getElementById('btn-fullwidth').textContent = state.fullwidth ? t(lang, 'btnNormalwidth') : t(lang, 'btnFullwidth');
+    if (state.sampleId) {
+      state.rawName = t(lang, 'sampleNames')[state.sampleId] || state.rawName;
+    }
+    updateTolUI();
+    updateDimsInfo();
+    updateStatsAndLayerUI();
+    renderBomAndDownloads();
   }
 
   function renderScene() {
@@ -192,7 +250,6 @@ export function initApp() {
         modelRoot.add(mesh);
       }
     } else {
-      // Mode 2: exact sliced pieces
       const maxLayer = state.layerMax;
       for (let i = 0; i < kit.pieces.length; i++) {
         const p = kit.pieces[i];
@@ -214,6 +271,20 @@ export function initApp() {
     }
   }
 
+  function updateDimsInfo() {
+    if (!state.normMesh) return;
+    const bb = computeMeshBBox(state.normMesh);
+    document.getElementById('target-width-mm').value = Math.round(bb.w);
+    document.getElementById('model-dims-info').textContent = t(state.lang, 'dimsInfo', {
+      w: bb.w.toFixed(1),
+      d: bb.d.toFixed(1),
+      h: bb.h.toFixed(1),
+      sx: Math.round(bb.w / 8),
+      sy: Math.round(bb.d / 8),
+      tris: state.normMesh.faces.length,
+    });
+  }
+
   function updateTransformAndUI(refitCam = false) {
     if (!state.rawMesh) return;
     state.normMesh = transformMeshToMm(state.rawMesh, {
@@ -223,17 +294,39 @@ export function initApp() {
       rotYDeg: state.rotY,
       rotZDeg: state.rotZ,
     });
-    const bb = computeMeshBBox(state.normMesh);
-    document.getElementById('target-width-mm').value = Math.round(bb.w);
-    document.getElementById('model-dims-info').textContent =
-      `Rozměry pro LEČO: ${bb.w.toFixed(1)} × ${bb.d.toFixed(1)} × ${bb.h.toFixed(1)} mm (${Math.round(bb.w / 8)} × ${Math.round(bb.d / 8)} studů) · ${state.normMesh.faces.length} trojúhelníků`;
+    updateDimsInfo();
     if (refitCam) fitCamera('3d');
+  }
+
+  function updateStatsAndLayerUI() {
+    const statsEl = document.getElementById('legalize-stats');
+    const kit = state.kit;
+    const nLayers = kit ? (kit.mode === 'bricks' ? kit.grid.nz : kit.nLayers) : 1;
+    if (!kit) {
+      statsEl.textContent = t(state.lang, 'emptyModel');
+    } else if (kit.mode === 'bricks') {
+      statsEl.textContent = t(state.lang, 'statsBricks', {
+        total: kit.totalBricks,
+        types: kit.uniqueTypes.length,
+        nx: kit.grid.nx,
+        ny: kit.grid.ny,
+        layers: nLayers,
+      });
+    } else {
+      statsEl.textContent = t(state.lang, 'statsSlice', {
+        total: kit.totalPieces,
+        layers: nLayers,
+        dz: kit.dzMm,
+        studs: kit.totalStuds,
+        logos: kit.coneLogosPlaced,
+      });
+    }
+    updateLayerLabel();
   }
 
   function rebuildLeco() {
     if (!state.normMesh) return;
-    const statsEl = document.getElementById('legalize-stats');
-    statsEl.textContent = 'Počítám LEČO geometrii…';
+    document.getElementById('legalize-stats').textContent = t(state.lang, 'computing');
 
     setTimeout(() => {
       const opts = {
@@ -244,11 +337,9 @@ export function initApp() {
         studDiamMm: state.studDiamMm,
         sockDiamMm: state.sockDiamMm,
       };
-      if (state.legMode === 'bricks') {
-        state.kit = legalizeMesh(state.normMesh, opts);
-      } else {
-        state.kit = legalizeSliceMesh(state.normMesh, opts);
-      }
+      state.kit = state.legMode === 'bricks'
+        ? legalizeMesh(state.normMesh, opts)
+        : legalizeSliceMesh(state.normMesh, opts);
       pingStat('d', `mode:${state.legMode}`);
 
       const kit = state.kit;
@@ -258,18 +349,8 @@ export function initApp() {
       const slider = document.getElementById('leg-layer-slider');
       slider.max = String(Math.max(1, nLayers));
       slider.value = String(nLayers);
-      updateLayerLabel();
 
-      if (!kit) {
-        statsEl.textContent = 'Model je příliš malý nebo prázdný.';
-      } else if (kit.mode === 'bricks') {
-        statsEl.textContent =
-          `${kit.totalBricks} dílků (${kit.uniqueTypes.length} typů) · mřížka ${kit.grid.nx}×${kit.grid.ny} studů · ${nLayers} kroků · 0 nespojených`;
-      } else {
-        statsEl.textContent =
-          `${kit.totalPieces} dílků · ${nLayers} vrstev (~${kit.dzMm} mm) · ${kit.totalStuds} LEČO spojů · logo kuželu na ${kit.coneLogosPlaced}/${kit.totalPieces} dílcích`;
-      }
-
+      updateStatsAndLayerUI();
       renderBomAndDownloads();
       renderScene();
     }, 10);
@@ -285,10 +366,9 @@ export function initApp() {
     if (kit.mode === 'bricks') {
       const lm = kit.layerBom[idx];
       const summary = lm ? [...lm.keys()].sort(sortTypeKeys).map(tk => `${lm.get(tk)}× ${formatPartLabel(tk)}`).join(', ') : '';
-      infoEl.textContent = `Krok ${state.layerMax}: ${kit.layerCounts[idx] || 0} ks — ${summary}`;
+      infoEl.textContent = t(state.lang, 'layerBrickInfo', { n: state.layerMax, cnt: kit.layerCounts[idx] || 0, summary });
     } else {
-      const cnt = kit.layerCounts[idx] || 0;
-      infoEl.textContent = `Vrstva ${state.layerMax}: ${cnt} dílků (přesný řez se zacvakávacími spoji)`;
+      infoEl.textContent = t(state.lang, 'layerSliceInfo', { n: state.layerMax, cnt: kit.layerCounts[idx] || 0 });
     }
   }
 
@@ -302,9 +382,9 @@ export function initApp() {
       const items = kit.uniqueTypes.slice(0, 14).map(tk =>
         `<span><strong>${kit.bomTotal.get(tk)}×</strong> ${formatPartLabel(tk)}</span>`
       ).join('');
-      bomEl.innerHTML = `<div class="bom-chips">${items}${kit.uniqueTypes.length > 14 ? `<span>+${kit.uniqueTypes.length - 14} dalších typů</span>` : ''}</div>`;
+      bomEl.innerHTML = `<div class="bom-chips">${items}${kit.uniqueTypes.length > 14 ? `<span>+${kit.uniqueTypes.length - 14}</span>` : ''}</div>`;
     } else {
-      bomEl.innerHTML = `<div class="bom-chips"><span><strong>${kit.totalPieces}×</strong> řezaných dílků</span><span><strong>${kit.totalStuds}</strong> LEČO spojů</span><span><strong>${kit.coneLogosPlaced}×</strong> logo kuželu zespodu (0,2 mm)</span></div>`;
+      bomEl.innerHTML = `<div class="bom-chips"><span><strong>${kit.totalPieces}×</strong> parts</span><span><strong>${kit.totalStuds}</strong> LEČO joints</span><span><strong>${kit.coneLogosPlaced}×</strong> cone logo (-0.2 mm)</span></div>`;
     }
 
     const slug = state.rawName
@@ -318,28 +398,30 @@ export function initApp() {
     const btnZip = document.createElement('button');
     btnZip.type = 'button';
     btnZip.className = 'btn-primary';
-    btnZip.textContent = '⬇ Kompletní sada (.zip — desky, vrstvy, díly, návod)';
+    btnZip.textContent = t(state.lang, 'dlZip');
     btnZip.onclick = () => {
       const zip = kit.mode === 'bricks' ? buildLegalizeZip(kit, `${slug}-leco`) : buildSlicedZip(kit, `${slug}-leco-rez`);
       triggerDownload(zip, `${slug}-leco-${kit.mode}.zip`, 'application/zip');
       pingStat('d', `zip:${kit.mode}`);
+      openSupportModal();
     };
 
     const btnPlate = document.createElement('button');
     btnPlate.type = 'button';
     btnPlate.className = 'btn-secondary';
-    btnPlate.textContent = '⬇ Vše na jedné tiskové desce (.stl)';
+    btnPlate.textContent = t(state.lang, 'dlPlate');
     btnPlate.onclick = () => {
       const plate = kit.mode === 'bricks'
         ? buildBrickPrintPlate(kit.bricks, { studDiamMm: kit.studDiamMm, sockDiamMm: kit.sockDiamMm, bottomSockets: Boolean(kit.bottomAntistuds) })
         : buildSlicedPrintPlate(kit.pieces);
       triggerDownload(meshToBinarySTL(plate.mesh, 1.0), `${slug}-deska-vse.stl`);
       pingStat('d', `plate:${kit.mode}`);
+      openSupportModal();
     };
 
     const btnLayer = document.createElement('button');
     btnLayer.type = 'button';
-    btnLayer.textContent = `⬇ Vrstva ${state.layerMax} (.stl)`;
+    btnLayer.textContent = t(state.lang, 'dlLayer', { n: state.layerMax });
     btnLayer.onclick = () => {
       const idx = state.layerMax - 1;
       const layer = kit.mode === 'bricks'
@@ -347,6 +429,7 @@ export function initApp() {
         : buildSlicedLayerMesh(kit, idx);
       triggerDownload(meshToBinarySTL(layer.mesh, 1.0), `${slug}-vrstva-${String(state.layerMax).padStart(2, '0')}.stl`);
       pingStat('d', `layer:${kit.mode}`);
+      openSupportModal();
     };
 
     dlEl.appendChild(btnZip);
@@ -354,7 +437,8 @@ export function initApp() {
     dlEl.appendChild(btnLayer);
   }
 
-  function loadRawMesh(name, mb, formatLabel) {
+  function loadRawMesh(name, mb, formatLabel, sampleId = null) {
+    state.sampleId = sampleId;
     state.rawName = name;
     state.rawMesh = mb;
     state.rotX = 0; state.rotY = 0; state.rotZ = 0;
@@ -362,7 +446,6 @@ export function initApp() {
 
     const bb = computeMeshBBox(mb);
     const maxDim = Math.max(bb.w, bb.d, bb.h);
-    // Auto-detect meters if model is tiny (< 2.5 units)
     state.unitScale = maxDim < 2.5 ? 1000 : 1;
     document.querySelectorAll('#unit-row button').forEach(b => {
       b.classList.toggle('active', Number(b.dataset.unit) === state.unitScale);
@@ -380,13 +463,46 @@ export function initApp() {
       const buf = await file.arrayBuffer();
       const res = await parse3DFile(buf, file.name);
       pingStat('d', `upload:${res.format.split(' ')[0]}`);
-      loadRawMesh(file.name.replace(/\.(stl|obj|3mf)$/i, ''), res.mesh, res.format);
+      loadRawMesh(file.name.replace(/\.(stl|obj|3mf)$/i, ''), res.mesh, res.format, null);
     } catch (err) {
-      alert('Chyba při načítání 3D souboru: ' + (err && err.message || err));
+      alert('Error loading 3D file: ' + (err && err.message || err));
     }
   }
 
+  // --- Mode & View Switchers ---
+  function setViewMode(vm) {
+    state.viewMode = vm;
+    document.querySelectorAll('#view-mode-row button').forEach(b => b.classList.toggle('active', b.dataset.viewmode === vm));
+    renderScene();
+  }
+
+  function setLegMode(lm) {
+    state.legMode = lm;
+    document.querySelectorAll('#legalize-mode-row button').forEach(b => b.classList.toggle('active', b.dataset.legmode === lm));
+    document.getElementById('hollow-wrap').style.display = lm === 'bricks' ? 'inline-flex' : 'none';
+    setViewMode('leco');
+    rebuildLeco();
+  }
+
+  function setCameraPreset(cam) {
+    document.querySelectorAll('[data-cam]').forEach(b => b.classList.toggle('active', b.dataset.cam === cam));
+    fitCamera(cam);
+  }
+
+  function toggleFullwidth() {
+    state.fullwidth = !state.fullwidth;
+    document.getElementById('main-workbench').classList.toggle('is-fullwidth', state.fullwidth);
+    document.getElementById('btn-fullwidth').textContent = state.fullwidth
+      ? t(state.lang, 'btnNormalwidth')
+      : t(state.lang, 'btnFullwidth');
+    setTimeout(resizeRenderer, 20);
+  }
+
   // --- Wire UI ---
+  document.querySelectorAll('.lang-btn').forEach(btn => {
+    btn.addEventListener('click', () => applyLanguage(btn.dataset.lang));
+  });
+
   const dropzone = document.getElementById('upload-dropzone');
   const fileInput = document.getElementById('file-input');
   dropzone.addEventListener('click', () => fileInput.click());
@@ -404,8 +520,9 @@ export function initApp() {
     btn.addEventListener('click', () => {
       document.querySelectorAll('#sample-buttons button').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
-      const s = buildSampleModel(btn.dataset.sample);
-      loadRawMesh(s.name, s.mesh, s.format);
+      const sid = btn.dataset.sample;
+      const s = buildSampleModel(sid);
+      loadRawMesh(t(state.lang, 'sampleNames')[sid] || s.name, s.mesh, s.format, sid);
     });
   });
 
@@ -455,32 +572,16 @@ export function initApp() {
   });
 
   document.querySelectorAll('#view-mode-row button').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('#view-mode-row button').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      state.viewMode = btn.dataset.viewmode;
-      renderScene();
-    });
+    btn.addEventListener('click', () => setViewMode(btn.dataset.viewmode));
   });
-
   document.querySelectorAll('[data-cam]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('[data-cam]').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      fitCamera(btn.dataset.cam);
-    });
+    btn.addEventListener('click', () => setCameraPreset(btn.dataset.cam));
   });
+  document.getElementById('btn-fullwidth').addEventListener('click', toggleFullwidth);
 
   document.querySelectorAll('#legalize-mode-row button').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('#legalize-mode-row button').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      state.legMode = btn.dataset.legmode;
-      document.getElementById('hollow-wrap').style.display = state.legMode === 'bricks' ? 'inline-flex' : 'none';
-      rebuildLeco();
-    });
+    btn.addEventListener('click', () => setLegMode(btn.dataset.legmode));
   });
-
   document.getElementById('btn-rebuild').addEventListener('click', rebuildLeco);
 
   const layerSlider = document.getElementById('leg-layer-slider');
@@ -495,17 +596,14 @@ export function initApp() {
 
   const expSlider = document.getElementById('leg-explode-slider');
   const expVal = document.getElementById('leg-explode-val');
-  expSlider.addEventListener('input', () => {
-    state.explodePct = Number(expSlider.value);
-    expVal.textContent = `${state.explodePct} %`;
-    renderScene();
-  });
-  document.getElementById('leg-explode-toggle').addEventListener('click', () => {
-    state.explodePct = state.explodePct > 0 ? 0 : 40;
+  const setExplode = (pct) => {
+    state.explodePct = Math.max(0, Math.min(100, pct));
     expSlider.value = String(state.explodePct);
     expVal.textContent = `${state.explodePct} %`;
     renderScene();
-  });
+  };
+  expSlider.addEventListener('input', () => setExplode(Number(expSlider.value)));
+  document.getElementById('leg-explode-toggle').addEventListener('click', () => setExplode(state.explodePct > 0 ? 0 : 40));
 
   document.getElementById('leg-distinct-colors').addEventListener('change', (e) => { state.distinctColors = e.target.checked; renderScene(); });
   document.getElementById('leg-roof-studs').addEventListener('change', (e) => { state.roofStuds = e.target.checked; rebuildLeco(); });
@@ -514,15 +612,15 @@ export function initApp() {
 
   const studSlider = document.getElementById('leg-stud-slider');
   const sockSlider = document.getElementById('leg-sock-slider');
-  const updateTolUI = () => {
+  function updateTolUI() {
     const fit = normalizeLegoFit({ studDiamMm: studSlider.value, sockDiamMm: sockSlider.value });
     state.studDiamMm = fit.studDiamMm;
     state.sockDiamMm = fit.sockDiamMm;
-    document.getElementById('leg-stud-val').textContent = `${fit.studDiamMm.toFixed(2).replace('.', ',')} mm`;
-    document.getElementById('leg-sock-val').textContent = `${fit.sockDiamMm.toFixed(2).replace('.', ',')} mm`;
+    document.getElementById('leg-stud-val').textContent = `${fit.studDiamMm.toFixed(2)} mm`;
+    document.getElementById('leg-sock-val').textContent = `${fit.sockDiamMm.toFixed(2)} mm`;
     const diff = fit.sockDiamMm - fit.studDiamMm;
-    document.getElementById('leg-tol-hint').textContent = `Vůle spoje (dírka − čuplík): ${diff >= 0 ? '+' : ''}${diff.toFixed(2).replace('.', ',')} mm`;
-  };
+    document.getElementById('leg-tol-hint').textContent = `${t(state.lang, 'tolHint')} ${diff >= 0 ? '+' : ''}${diff.toFixed(2)} mm`;
+  }
   studSlider.addEventListener('input', updateTolUI);
   sockSlider.addEventListener('input', updateTolUI);
   studSlider.addEventListener('change', rebuildLeco);
@@ -538,9 +636,29 @@ export function initApp() {
     const plate = buildLegoCalibrationPlateMm();
     triggerDownload(meshToBinarySTL(plate.mesh, 1.0, { headerText: 'stl2leco LECO calibration plate 4.5-5.5mm' }), 'stl2leco-kalibracni-sada-4.5-5.5mm.stl');
     pingStat('d', 'calib-kit');
+    openSupportModal();
   });
 
-  // Load initial sample model
-  const initial = buildSampleModel('pyramid');
-  loadRawMesh(initial.name, initial.mesh, initial.format);
+  // --- Keyboard shortcuts ---
+  window.addEventListener('keydown', (e) => {
+    const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (k === '1') setViewMode('original');
+    else if (k === '2') setLegMode('bricks');
+    else if (k === '3') setLegMode('slice');
+    else if (k === 'd') setCameraPreset('3d');
+    else if (k === 't') setCameraPreset('top');
+    else if (k === 'f') setCameraPreset('front');
+    else if (k === 'r') setCameraPreset('rear');
+    else if (k === 's') setCameraPreset('side');
+    else if (k === 'w') toggleFullwidth();
+    else if (e.key === '+' || e.key === '=') setExplode(state.explodePct + 10);
+    else if (e.key === '-') setExplode(state.explodePct - 10);
+  });
+
+  // Initialize language & load default sample (Traffic Cone / Dopravní kužel)
+  applyLanguage(state.lang);
+  const initial = buildSampleModel('cone');
+  loadRawMesh(t(state.lang, 'sampleNames').cone, initial.mesh, initial.format, 'cone');
 }
