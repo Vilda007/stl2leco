@@ -11,11 +11,11 @@ Online převodník libovolných 3D modelů (**STL**, **OBJ**, **3MF**) na 100 % 
 1. **Režim 1 — Skutečné LEČO kostičky** (`legalize.js`)
    - Voxelizace libovolného 3D modelu na jemnou mřížku `8,0 × 8,0 × 3,2 mm` (3× jemnější svislé rozlišení než celá kostka).
    - Automatické skládání ze skutečných dílků: kostky (`9,6 mm`), destičky (`3,2 mm`), hladké dlaždice, 45° šikminy, nízké šikminy a 12° klíny.
-   - Volitelné vydlabání vnitřního jádra pro úsporu filamentu a volba studů na horní ploše.
+   - Volitelné vyplnění uzavřených vnitřních dutin (*Brát objekt jako plný* — 3D flood-fill z vnějšího okolí), volitelné vydlabání hlubokého jádra pro úsporu filamentu a volba studů/anti-studů.
    - **Vylepšená spodní strana (anti-study)** odpovídající reálné stavebnici: dutý spodek s obvodovou stěnou, středovými trubičkami u kostek `>= 2×2` a středovými čepy u kostek `1×N`.
 
 2. **Režim 2 — Přesný tvar rozřezaný na LEČO dílky** (`legalize-slice.js`)
-   - Analytické vodotěsné řezání 3D objektu na vrstvy a dílky na vazbu se zacvakávacími **study** a **anti-study**.
+   - Analytické vodotěsné řezání 3D objektu na vrstvy a dílky na vazbu se zacvakávacími **study** a **anti-study** (včetně volitelného odstranění uzavřených vnitřních dutin při zapnutí *Brát objekt jako plný*).
    - Na spodní straně každého dílku je negativně vytlačené malé logo dopravního kuželu (`0,2 mm` do hloubky, jednotná velikost `5,6 × 6,4 mm`, nejužší linka `>= 0,45 mm`).
 
 3. **3D prohlížeč, kalibrace a export**
