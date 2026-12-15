@@ -216,4 +216,42 @@ console.log('6. Testing Mode 2 edge-case geometries (sharp spire, stepped twin-t
   console.log(`   OK: Spire (${kSpire.totalPieces} pcs), Twin-turret L-castle, Flat 1-layer tile (${kFlat.totalPieces} pc), 2x multi-column models, and Hollow-room thin-fin weld (${kRoom.totalPieces} pcs) all 100% watertight, mated, and cone-stamped.`);
 }
 
+// 7. Testing treatAsSolid (Mode 1 flood-fill & Mode 2 internal-shell removal)
+console.log('7. Testing treatAsSolid on hollow double-walled box...');
+{
+  const hollowBox = new MeshBuilder(1e-4);
+  hollowBox.addBox(-24, -24, 0, 24, 24, 28.8);
+  const innerRaw = new MeshBuilder(1e-4);
+  innerRaw.addBox(-12, -12, 6.4, 12, 12, 22.4);
+  // Flip inner box winding to create an enclosed cavity with inward-facing normals
+  for (const [ia, ib, ic] of innerRaw.faces) {
+    const a = innerRaw.verts[ia], b = innerRaw.verts[ib], c = innerRaw.verts[ic];
+    hollowBox.addTri(
+      hollowBox.addVertex(a[0], a[1], a[2]),
+      hollowBox.addVertex(c[0], c[1], c[2]),
+      hollowBox.addVertex(b[0], b[1], b[2])
+    );
+  }
+
+  const m1Hollow = legalizeMesh(hollowBox, { name: 'HollowBox', hollowInterior: false, treatAsSolid: false });
+  const m1Solid = legalizeMesh(hollowBox, { name: 'HollowBox', hollowInterior: false, treatAsSolid: true });
+  const voxVol = (kit) => kit.bricks.reduce((s, b) => s + b.sx * b.sy * b.sh, 0);
+  assert.ok(voxVol(m1Solid) > voxVol(m1Hollow), `Expected Mode 1 treatAsSolid to fill cavity (${voxVol(m1Solid)} > ${voxVol(m1Hollow)})`);
+  assert.strictEqual(m1Solid.interlockAudit.zeroConn, 0, 'Expected 0 unconnected bricks in Mode 1 treatAsSolid');
+
+  const m2Hollow = legalizeSliceMesh(hollowBox, { name: 'HollowBox', roofStuds: false, bottomAntistuds: false, treatAsSolid: false });
+  const m2Solid = legalizeSliceMesh(hollowBox, { name: 'HollowBox', roofStuds: false, bottomAntistuds: false, treatAsSolid: true });
+  assertValidMode2Kit(m2Solid, 'hollow-box-treatAsSolid');
+  const meshVol = (kit) => kit.pieces.reduce((tot, p) => {
+    let v6 = 0;
+    for (const [ia, ib, ic] of p.mesh.faces) {
+      const a = p.mesh.verts[ia], b = p.mesh.verts[ib], c = p.mesh.verts[ic];
+      v6 += a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0]);
+    }
+    return tot + v6 / 6;
+  }, 0);
+  assert.ok(meshVol(m2Solid) > meshVol(m2Hollow) + 5000, `Expected Mode 2 treatAsSolid volume (${meshVol(m2Solid).toFixed(0)}) > hollow (${meshVol(m2Hollow).toFixed(0)})`);
+  console.log(`   OK: Mode 1 voxel units ${voxVol(m1Hollow)} -> ${voxVol(m1Solid)}, Mode 2 volume ${meshVol(m2Hollow).toFixed(0)} -> ${meshVol(m2Solid).toFixed(0)} mm³.`);
+}
+
 console.log('\nALL QA CHECKS PASSED!');

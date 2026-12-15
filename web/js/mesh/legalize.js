@@ -1366,6 +1366,7 @@ export function legalizeMesh(mb, opts = {}) {
   const fit = normalizeLegoFit(opts);
   const roofStuds = Boolean(opts.roofStuds);
   const bottomAntistuds = Boolean(opts.bottomAntistuds);
+  const treatAsSolid = Boolean(opts.treatAsSolid);
   const hollowInterior = opts.hollowInterior !== false;
   const matName = opts.mat || 'concrete';
   const modelName = opts.name || 'Nahraný 3D model';
@@ -1431,6 +1432,48 @@ export function legalizeMesh(mb, opts = {}) {
         if (insideCount >= 11) {
           voxels[iz * layerSize + ci] = matName;
         }
+      }
+    }
+  }
+
+  // Optional solid-fill: 3D exterior flood-fill so enclosed internal cavities are treated as solid
+  if (treatAsSolid && nx >= 3 && ny >= 3 && nzPlates >= 3) {
+    const totalVox = nx * ny * nzPlates;
+    const visited = new Uint8Array(totalVox);
+    const queue = new Int32Array(totalVox);
+    let qHead = 0;
+    let qTail = 0;
+    const pushIfEmpty = (idx) => {
+      if (!visited[idx] && voxels[idx] === null) {
+        visited[idx] = 1;
+        queue[qTail++] = idx;
+      }
+    };
+    for (let iz = 0; iz < nzPlates; iz++) {
+      for (let iy = 0; iy < ny; iy++) {
+        for (let ix = 0; ix < nx; ix++) {
+          if (ix === 0 || ix === nx - 1 || iy === 0 || iy === ny - 1 || iz === 0 || iz === nzPlates - 1) {
+            pushIfEmpty(iz * layerSize + iy * nx + ix);
+          }
+        }
+      }
+    }
+    while (qHead < qTail) {
+      const cur = queue[qHead++];
+      const iz = Math.floor(cur / layerSize);
+      const rem = cur - iz * layerSize;
+      const iy = Math.floor(rem / nx);
+      const ix = rem - iy * nx;
+      if (ix > 0) pushIfEmpty(cur - 1);
+      if (ix + 1 < nx) pushIfEmpty(cur + 1);
+      if (iy > 0) pushIfEmpty(cur - nx);
+      if (iy + 1 < ny) pushIfEmpty(cur + nx);
+      if (iz > 0) pushIfEmpty(cur - layerSize);
+      if (iz + 1 < nzPlates) pushIfEmpty(cur + layerSize);
+    }
+    for (let i = 0; i < totalVox; i++) {
+      if (voxels[i] === null && !visited[i]) {
+        voxels[i] = matName;
       }
     }
   }

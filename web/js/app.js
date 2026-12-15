@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-import { detectLanguage, saveLanguage, t } from './i18n.js?v=202612141730';
+import { detectLanguage, saveLanguage, t } from './i18n.js?v=202612152240';
 import { parse3DFile, computeMeshBBox, transformMeshToMm, buildSampleModel } from './mesh/mesh-loader.js?v=202612141730';
 import { meshToBinarySTL, triggerDownload } from './mesh/stl-exporter.js?v=202612141430';
 import {
@@ -11,10 +11,10 @@ import {
   normalizeLegoFit, buildLegoPartTemplateMm, buildLegoCalibrationPlateMm,
   formatPartLabel, sortTypeKeys, legalizeMesh,
   buildBrickPrintPlate, buildBrickLayerMesh, buildLegalizeZip, buildPartsOnlyZip,
-} from './mesh/legalize.js?v=202612141430';
+} from './mesh/legalize.js?v=202612152240';
 import {
   legalizeSliceMesh, buildSlicedPrintPlate, buildSlicedLayerMesh, buildSlicedZip, buildSlicedPartsOnlyZip,
-} from './mesh/legalize-slice.js?v=202612141720';
+} from './mesh/legalize-slice.js?v=202612152240';
 
 const STATS_API = 'api/stats.php';
 
@@ -76,6 +76,7 @@ export function initApp() {
     distinctColors: true,
     roofStuds: false,
     bottomAntistuds: false,
+    treatAsSolid: false,
     hollowInterior: true,
     studDiamMm: LEGO_STUD_DIAM_DEFAULT,
     sockDiamMm: LEGO_SOCK_DIAM_DEFAULT,
@@ -383,6 +384,7 @@ export function initApp() {
           name: state.rawName,
           roofStuds: state.roofStuds,
           bottomAntistuds: state.bottomAntistuds,
+          treatAsSolid: state.treatAsSolid,
           hollowInterior: state.hollowInterior,
           studDiamMm: state.studDiamMm,
           sockDiamMm: state.sockDiamMm,
@@ -667,6 +669,7 @@ export function initApp() {
   document.getElementById('leg-distinct-colors').addEventListener('change', (e) => { state.distinctColors = e.target.checked; renderScene(); });
   document.getElementById('leg-roof-studs').addEventListener('change', (e) => { state.roofStuds = e.target.checked; rebuildLeco(); });
   document.getElementById('leg-bottom-antistuds').addEventListener('change', (e) => { state.bottomAntistuds = e.target.checked; rebuildLeco(); });
+  document.getElementById('leg-solid').addEventListener('change', (e) => { state.treatAsSolid = e.target.checked; rebuildLeco(); });
   document.getElementById('leg-hollow').addEventListener('change', (e) => { state.hollowInterior = e.target.checked; rebuildLeco(); });
 
   const studSlider = document.getElementById('leg-stud-slider');

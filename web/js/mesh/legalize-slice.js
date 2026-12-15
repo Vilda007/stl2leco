@@ -4164,16 +4164,152 @@ function carveConeLogoOnBottom(mb, botJointPts = [], sockR = LEGO_SOCK_R, { dryR
  *   3. 100% 1-to-1 stud ↔ anti-stud mating across every horizontal seam (0 unmated covered studs/sockets).
  *   4. Constant-size -0.20 mm negative Traffic Cone logo on the underside of EVERY piece.
  */
+/**
+ * Remove enclosed internal cavity shells from a multi-shell MeshBuilder so that
+ * hollowed/double-walled watertight meshes are treated as solid before slicing.
+ */
+function stripInternalCavityShells(mb) {
+  if (!mb || mb.faces.length <= 1) return mb;
+  const nV = mb.verts.length;
+  const parent = new Int32Array(nV);
+  for (let i = 0; i < nV; i++) parent[i] = i;
+  const find = (x) => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+  for (let i = 0; i < mb.faces.length; i++) {
+    const [a, b, c] = mb.faces[i];
+    const ra = find(a), rb = find(b);
+    if (ra !== rb) parent[ra] = rb;
+    const rc = find(c), ra2 = find(a);
+    if (ra2 !== rc) parent[ra2] = rc;
+  }
+
+  const compMap = new Map();
+  for (let fi = 0; fi < mb.faces.length; fi++) {
+    const f = mb.faces[fi];
+    const r = find(f[0]);
+    let comp = compMap.get(r);
+    if (!comp) {
+      comp = {
+        faces: [],
+        minX: Infinity, maxX: -Infinity,
+        minY: Infinity, maxY: -Infinity,
+        minZ: Infinity, maxZ: -Infinity,
+        vol6: 0,
+        samplePt: null,
+        bestArea2: -1,
+      };
+      compMap.set(r, comp);
+    }
+    comp.faces.push(f);
+    const a = mb.verts[f[0]], b = mb.verts[f[1]], c = mb.verts[f[2]];
+    for (const v of [a, b, c]) {
+      if (v[0] < comp.minX) comp.minX = v[0]; if (v[0] > comp.maxX) comp.maxX = v[0];
+      if (v[1] < comp.minY) comp.minY = v[1]; if (v[1] > comp.maxY) comp.maxY = v[1];
+      if (v[2] < comp.minZ) comp.minZ = v[2]; if (v[2] > comp.maxZ) comp.maxZ = v[2];
+    }
+    const cx = b[1] * c[2] - b[2] * c[1];
+    const cy = b[2] * c[0] - b[0] * c[2];
+    const cz = b[0] * c[1] - b[1] * c[0];
+    comp.vol6 += a[0] * cx + a[1] * cy + a[2] * cz;
+
+    const abx = b[0] - a[0], aby = b[1] - a[1], abz = b[2] - a[2];
+    const acx = c[0] - a[0], acy = c[1] - a[1], acz = c[2] - a[2];
+    const nx = aby * acz - abz * acy;
+    const ny = abz * acx - abx * acz;
+    const nz = abx * acy - aby * acx;
+    const area2 = nx * nx + ny * ny + nz * nz;
+    if (area2 > comp.bestArea2) {
+      comp.bestArea2 = area2;
+      comp.samplePt = [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3];
+    }
+  }
+
+  const comps = [...compMap.values()];
+  if (comps.length <= 1) return mb;
+
+  for (const comp of comps) {
+    comp.bbVol = Math.max(0, comp.maxX - comp.minX) * Math.max(0, comp.maxY - comp.minY) * Math.max(0, comp.maxZ - comp.minZ);
+    comp.ray = null;
+  }
+
+  const boxInside = (inner, outer, tol = 1e-3) =>
+    inner.minX >= outer.minX - tol && inner.maxX <= outer.maxX + tol &&
+    inner.minY >= outer.minY - tol && inner.maxY <= outer.maxY + tol &&
+    inner.minZ >= outer.minZ - tol && inner.maxZ <= outer.maxZ + tol;
+
+  const isPointInsideComp = (comp, pt) => {
+    if (!comp.ray) {
+      const cMb = new MeshBuilder(1e-4);
+      const vMap = new Int32Array(nV).fill(-1);
+      for (const [ia, ib, ic] of comp.faces) {
+        const mapV = (vi) => {
+          if (vMap[vi] < 0) {
+            vMap[vi] = cMb.verts.length;
+            cMb.verts.push([mb.verts[vi][0], mb.verts[vi][1], mb.verts[vi][2]]);
+          }
+          return vMap[vi];
+        };
+        cMb.faces.push([mapV(ia), mapV(ib), mapV(ic)]);
+      }
+      comp.ray = buildPieceRay(cMb, comp);
+    }
+    const hits = verticalRayHits(comp.ray, pt[0], pt[1]);
+    if (!hits || !hits.length) return false;
+    let inside = false;
+    for (let k = 0; k < hits.length; k++) {
+      if (hits[k] <= pt[2]) inside = !inside;
+      else break;
+    }
+    return inside;
+  };
+
+  const keptComps = [];
+  for (let i = 0; i < comps.length; i++) {
+    const ci = comps[i];
+    let isInternal = false;
+    for (let j = 0; j < comps.length; j++) {
+      if (i === j) continue;
+      const cj = comps[j];
+      if (cj.bbVol <= ci.bbVol) continue;
+      if (!boxInside(ci, cj)) continue;
+      if ((ci.vol6 < -1e-4 && cj.vol6 > 1e-4) || (ci.samplePt && isPointInsideComp(cj, ci.samplePt))) {
+        isInternal = true;
+        break;
+      }
+    }
+    if (!isInternal) keptComps.push(ci);
+  }
+
+  if (keptComps.length === comps.length || !keptComps.length) return mb;
+
+  const out = new MeshBuilder(1e-4);
+  const vMap = new Int32Array(nV).fill(-1);
+  for (const comp of keptComps) {
+    for (const [ia, ib, ic] of comp.faces) {
+      const mapV = (vi) => {
+        if (vMap[vi] < 0) {
+          vMap[vi] = out.verts.length;
+          out.verts.push([mb.verts[vi][0], mb.verts[vi][1], mb.verts[vi][2]]);
+        }
+        return vMap[vi];
+      };
+      out.faces.push([mapV(ia), mapV(ib), mapV(ic)]);
+    }
+  }
+  return out;
+}
+
 export function legalizeSliceMesh(mb, opts = {}) {
   const fit = normalizeLegoFit(opts);
   const roofStudsOpt = Boolean(opts.roofStuds);
   const bottomAntistudsOpt = Boolean(opts.bottomAntistuds);
+  const treatAsSolid = Boolean(opts.treatAsSolid);
   const matName = opts.mat || 'concrete';
   const modelName = opts.name || 'Nahraný 3D model';
 
+  const srcMb = treatAsSolid ? stripInternalCavityShells(mb) : mb;
   const shMb = new MeshBuilder(1e-4);
-  for (const v of mb.verts) shMb.verts.push([v[0], v[1], v[2]]);
-  for (const f of mb.faces) shMb.faces.push([f[0], f[1], f[2]]);
+  for (const v of srcMb.verts) shMb.verts.push([v[0], v[1], v[2]]);
+  for (const f of srcMb.faces) shMb.faces.push([f[0], f[1], f[2]]);
   const bb = meshBBox(shMb);
   const ray = buildPieceRay(shMb, bb);
   const sh = { mb: shMb, bb, ray, role: 'model', key: matName };

@@ -150,6 +150,10 @@
               <input type="checkbox" id="leg-bottom-antistuds">
               <strong data-i18n="lblBottomAntistuds"></strong>
             </label>
+            <label id="solid-wrap" style="display:inline-flex;align-items:center;gap:6px;font-size:.84rem;cursor:pointer">
+              <input type="checkbox" id="leg-solid">
+              <span data-i18n="lblSolid"></span>
+            </label>
             <label id="hollow-wrap" style="display:none;align-items:center;gap:6px;font-size:.84rem;cursor:pointer">
               <input type="checkbox" id="leg-hollow" checked>
               <span data-i18n="lblHollow"></span>
@@ -313,7 +317,7 @@
 </footer>
 
 <script type="module">
-  import('./js/app.js?v=202612141730')
+  import('./js/app.js?v=202612152240')
     .then(m => m.initApp())
     .catch(err => {
       console.error('STL2LEČO init error:', err);
