@@ -2,6 +2,7 @@
   "name": "stl2leco",
   "version": "1.0.0",
   "private": false,
+  "license": "CC-BY-NC-SA-4.0",
   "type": "module",
   "description": "Online 3D STL/OBJ/3MF to LEČO (LEGO-compatible) brickifier & interlocking slicer",
   "scripts": {
