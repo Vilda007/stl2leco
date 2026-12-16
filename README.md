@@ -6,6 +6,8 @@ Online převodník libovolných 3D modelů (**STL**, **OBJ**, **3MF**) na 100 % 
 
 [![License: CC BY-NC-SA 4.0](https://img.shields.io/badge/License-CC%20BY--NC--SA%204.0-lightgrey.svg)](https://creativecommons.org/licenses/by-nc-sa/4.0/) [![DEUSPROOF: v1.0.0 notarized](https://deusproof.com/api/verify/5004dba3-3280-4ed5-9c5c-016b40a3faaf/badge.svg)](https://deusproof.com/verify/5004dba3-3280-4ed5-9c5c-016b40a3faaf)
 
+![Náhled STL2LEČO — původní model, režim 2 (přesný tvar) a režim 1 (skutečné kostičky)](preview.jpg)
+
 ## Hlavní funkce
 
 1. **Režim 1 — Skutečné LEČO kostičky** (`legalize.js`)
