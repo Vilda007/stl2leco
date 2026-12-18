@@ -311,6 +311,7 @@
 </dialog>
 
 <?php
+  header('Cache-Control: no-cache, must-revalidate');
   $faSaltFile = __DIR__ . '/data/.ht-form-salt';
   $faSalt = '';
   if (is_file($faSaltFile)) $faSalt = trim(@file_get_contents($faSaltFile));
