@@ -1,0 +1,242 @@
+<?php
+// STL2LEČO — formular-api.php · hlášení chyb (analogie ŘOP2STL workflow)
+// Bezpečnost: honeypot + timing + per-day token (salt .ht-form-salt) + rate-limit per IP
+// + length caps; data NDJSON (oddělovač \x1F) → /leco/data/.ht-chyby.ndjson. PHP 4.3.8-kompatibilní.
+
+header('Content-Type: application/json; charset=utf-8');
+header('X-Content-Type-Options: nosniff');
+header('Cache-Control: no-store');
+
+function fa_out($status, $msg, $n) {
+  $m = str_replace('\\', '\\\\', $msg);
+  $m = str_replace('"', '\\"', $m);
+  $m = str_replace(array("\r", "\n", "\t"), array(' ', ' ', ' '), $m);
+  $m = str_replace('</', '<\\/', $m);
+  if ($status === 'ok') {
+    echo '{"status":"ok","n":' . intval($n) . '}';
+  } else {
+    echo '{"status":"err","msg":"' . $m . '"}';
+  }
+  exit;
+}
+
+function fa_client_ip() {
+  if (isset($_SERVER['HTTP_X_REAL_IP'])) return $_SERVER['HTTP_X_REAL_IP'];
+  if (isset($_SERVER['HTTP_X_FORWARDED_FOR'])) {
+    $xff = $_SERVER['HTTP_X_FORWARDED_FOR'];
+    $p = strpos($xff, ',');
+    if ($p !== false) return trim(substr($xff, 0, $p));
+    return trim($xff);
+  }
+  return isset($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : 'unknown';
+}
+
+function fa_read_salt($dataDir) {
+  $f = $dataDir . '/.ht-form-salt';
+  if (is_file($f)) {
+    $s = trim(@file_get_contents($f));
+    if (strlen($s) >= 20) return $s;
+  }
+  $s = substr(md5(uniqid(mt_rand())), 0, 32);
+  $fp = @fopen($f, 'w');
+  if (!$fp) fa_out('err', 'server: nepodařilo se uložit salt', 0);
+  fwrite($fp, $s);
+  fclose($fp);
+  @chmod($f, 0644);
+  return $s;
+}
+
+function fa_text($name, $minLen, $maxLen, $lettersMin) {
+  if (!isset($_POST[$name])) return false;
+  $t = $_POST[$name];
+  $t = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', ' ', $t);
+  $t = str_replace(chr(31), ' ', $t);
+  $t = trim($t);
+  if (strlen($t) < $minLen) return false;
+  if (strlen($t) > $maxLen) $t = substr($t, 0, $maxLen);
+  $mLetters = array();
+  preg_match_all('/[a-z0-9ěščřžýáíéúůťďňó]/i', $t, $mLetters);
+  $letters = count($mLetters[0]);
+  if ($letters < $lettersMin) return false;
+  return $t;
+}
+
+function fa_row_esc($v) {
+  $v = (string)$v;
+  $v = str_replace(array("\r\n", "\n", "\r"), ' | ', $v);
+  $v = str_replace(chr(31), ';', $v);
+  return $v;
+}
+
+function fa_line_append($path, $line) {
+  $fp = @fopen($path, 'a');
+  if (!$fp) return false;
+  if (!flock($fp, LOCK_EX)) { fclose($fp); return false; }
+  fwrite($fp, $line . "\n");
+  fflush($fp);
+  flock($fp, LOCK_UN);
+  fclose($fp);
+  return true;
+}
+
+function fa_smtp_read($fp) {
+  $out = '';
+  while (($l = fgets($fp, 512)) !== false) {
+    $out .= $l;
+    if (strlen($l) >= 4 && $l[3] === ' ') break;
+  }
+  return $out;
+}
+
+function fa_mlog($dataDir, $msg) {
+  $fp = @fopen($dataDir . '/.ht-maillog', 'a');
+  if ($fp) { fwrite($fp, date('Y-m-d H:i:s') . ' ' . $msg . "\n"); fclose($fp); }
+}
+
+function fa_mail_notify($dataDir, $subjectText, $bodyText) {
+  fa_mlog($dataDir, 'start ' . substr(str_replace(chr(10), ' ', $subjectText), 0, 60));
+  $credFile = $dataDir . '/.ht-form-mail';
+  if (!is_file($credFile)) { fa_mlog($dataDir, 'no-cred'); return; }
+  $user = '';
+  $pass = '';
+  $to = 'vilem@kuzelovi.cz';
+  foreach (file($credFile) as $l) {
+    $l = trim($l);
+    $p = strpos($l, '=');
+    if ($p === false) continue;
+    $k = substr($l, 0, $p);
+    $v = substr($l, $p + 1);
+    if ($k === 'MAIL_USER') $user = $v;
+    if ($k === 'MAIL_PASS') $pass = $v;
+    if ($k === 'MAIL_NOTIFY_TO') $to = $v;
+  }
+  if ($user === '' || $pass === '' || $to === '') { fa_mlog($dataDir, 'parse-fail'); return; }
+  $fp = @fsockopen('mail.don.cz', 25, $eN, $eS, 12);
+  if (!$fp) { fa_mlog($dataDir, 'sock-fail ' . $eN . ' ' . $eS); return; }
+  fa_smtp_read($fp);
+  fputs($fp, "EHLO formular-api.kuzelovi.cz\r\n");
+  fa_smtp_read($fp);
+  fputs($fp, "AUTH LOGIN\r\n");
+  fa_smtp_read($fp);
+  fputs($fp, base64_encode($user) . "\r\n");
+  fa_smtp_read($fp);
+  fputs($fp, base64_encode($pass) . "\r\n");
+  $auth = fa_smtp_read($fp);
+  if (strpos($auth, '235') !== 0) { fa_mlog($dataDir, 'auth-fail ' . substr($auth, 0, 20)); fclose($fp); return; }
+  fputs($fp, 'MAIL FROM:<' . $user . ">\r\n");
+  fa_smtp_read($fp);
+  fputs($fp, 'RCPT TO:<' . $to . ">\r\n");
+  $m2 = fa_smtp_read($fp);
+  if (strpos($m2, '250') === false) { fa_mlog($dataDir, 'rcpt-fail ' . substr($m2, 0, 25)); fclose($fp); return; }
+  fputs($fp, "DATA\r\n");
+  fa_smtp_read($fp);
+  $subjEnc = '=?UTF-8?B?' . base64_encode($subjectText) . '?=';
+  $hdr = 'From: Klepeto formular <' . $user . ">\r\n"
+       . 'To: <' . $to . ">\r\n"
+       . 'Subject: ' . $subjEnc . "\r\n"
+       . "MIME-Version: 1.0\r\n"
+       . "Content-Type: text/plain; charset=UTF-8\r\n\r\n";
+  $body = str_replace("\r\n", "\n", $bodyText);
+  $body = str_replace("\n", "\r\n", $body);
+  $body = preg_replace('/^\./m', '..', $body);
+  fputs($fp, $hdr . $body . "\r\n.\r\n");
+  $dataResp = fa_smtp_read($fp);
+  fa_mlog($dataDir, 'data ' . preg_replace('/[^\x20-\x7E]/', '?', $dataResp));
+  fputs($fp, "QUIT\r\n");
+  fa_smtp_read($fp);
+  fclose($fp);
+}
+
+function fa_count_lines($path) {
+  if (!is_file($path)) return 0;
+  $n = 0;
+  $fh = @fopen($path, 'r');
+  if (!$fh) return 0;
+  while (!feof($fh)) { $l = fgets($fh); if ($l !== false && trim($l) !== '') $n++; }
+  fclose($fh);
+  return $n;
+}
+
+function fa_rl_check($dataDir, $ipHash) {
+  $f = $dataDir . '/.ht-form-rl';
+  $now = time();
+  $lines = array();
+  if (is_file($f)) {
+    foreach (file($f) as $l) {
+      $l = trim($l);
+      if ($l === '') continue;
+      $parts = explode(' ', $l);
+      if (count($parts) != 2) continue;
+      if (intval($parts[1]) < $now - 86400) continue;
+      $lines[] = $l;
+    }
+  }
+  $perIp = count(array_keys($lines, $ipHash . ' '));
+  // jednoduchý počet: řádku = "ipHash now"
+  $perIp = 0;
+  foreach ($lines as $l) {
+    $b = explode(' ', $l);
+    if (count($b) == 2 && $b[0] === $ipHash) $perIp++;
+  }
+  if ($perIp >= 4) { fa_out('err', 'příliš mnoho hlášení z téže sítě — zkus to zítra', 0); }
+  if (count($lines) >= 300) { fa_out('err', 'server zatížen — zkus to později', 0); }
+  $lines[] = $ipHash . ' ' . $now;
+  if (count($lines) > 400) $lines = array_slice($lines, -400);
+  $fp = @fopen($f, 'w');
+  if ($fp) { fwrite($fp, implode("\n", $lines) . "\n"); fclose($fp); }
+}
+
+// ---------- MAIN ----------
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') { fa_out('err', 'pouze POST', 0); }
+$root = dirname(__FILE__);
+$dataDir = $root . '/../data';
+
+$salt = fa_read_salt($dataDir);
+$ip = fa_client_ip();
+$ipHash = substr(md5($salt . '|' . $ip), 0, 10);
+
+if (isset($_POST['web']) && $_POST['web'] !== '') { fa_out('ok', '', 0); }
+if (!isset($_POST['ts0']) || !preg_match('/^\d{1,12}$/', $_POST['ts0'])) { fa_out('err', 'chybí kontrolní pole', 0); }
+$delta = time() - intval($_POST['ts0']);
+if ($delta < 4 || $delta > 86400) { fa_out('err', 'formulář je starý nebo byl odeslán příliš rychle — načti stránku znovu', 0); }
+
+$cid = 'aplikace';
+$tok = isset($_POST['token']) ? preg_replace('/[^a-z0-9]/', '', $_POST['token']) : '';
+if ($tok !== substr(md5($salt . '|chyba|' . $cid . '|' . date('Ymd')), 0, 12)) {
+  fa_out('err', 'neplatný kontrolní token — načti stránku znovu', 0);
+}
+
+fa_rl_check($dataDir, $ipHash);
+
+$typ = '';
+if (isset($_POST['typ'])) $typ = substr(preg_replace('/[^a-z-]/', '', $_POST['typ']), 0, 20);
+$co = fa_text('co', 15, 3000, 15);
+if ($co === false) { fa_out('err', 'popis „co je špatně" je povinný (alespoň 15 znaků)', 0); }
+$jak = fa_text('jak', 5, 3000, 8);
+if ($jak === false) { fa_out('err', 'popis „jak to má být správně" je povinný (alespoň 8 písmen)', 0); }
+$kontakt = '';
+if (isset($_POST['kontakt'])) $kontakt = substr(trim(preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', ' ', $_POST['kontakt'])), 0, 120);
+$file = $dataDir . '/.ht-chyby.ndjson';
+$n = fa_count_lines($file) + 1;
+$row = implode(chr(31), array(
+  strval($n),
+  date('Y-m-d H:i') . ' (' . date('T') . ')',
+  $ipHash,
+  fa_row_esc($cid),
+  fa_row_esc($typ),
+  fa_row_esc($co),
+  fa_row_esc($jak),
+  fa_row_esc($kontakt),
+  'čeká'
+));
+if (!fa_line_append($file, $row)) { fa_out('err', 'server: zápis se nepovedl', 0); }
+fa_mail_notify($dataDir,
+  'STL2LEČO: Hlášení #' . $n . ' — ' . $cid . ' (' . $typ . ')',
+  "Nové hlášení chyby #" . $n . "\r\n"
+  . "Typ: " . $typ . "\r\n"
+  . "Co je špatně:\r\n" . $co . "\n\r\n"
+  . "Jak by to mělo být správně:\r\n" . $jak . "\n\r\n"
+  . "Kontakt: " . ($kontakt === '' ? '—' : $kontakt) . "\n\r\n"
+  . "Sekce: https://klepeto.kuzelovi.cz/leco/chyby.php\r\n");
+fa_out('ok', '', $n);
+exit;

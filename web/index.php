@@ -310,13 +310,60 @@
   </div>
 </dialog>
 
+<?php
+  $faSaltFile = __DIR__ . '/data/.ht-form-salt';
+  $faSalt = '';
+  if (is_file($faSaltFile)) $faSalt = trim(@file_get_contents($faSaltFile));
+  if (strlen($faSalt) < 20) {
+    $faSalt = substr(md5(uniqid(mt_rand())), 0, 32);
+    $fpSalt = @fopen($faSaltFile, 'w');
+    if ($fpSalt) { fwrite($fpSalt, $faSalt); fclose($fpSalt); @chmod($faSaltFile, 0644); }
+  }
+  $faTok = substr(md5($faSalt . '|chyba|aplikace|' . date('Ymd')), 0, 12);
+?>
+<section id="hlaseni-section" class="panel" style="margin:26px auto 8px;max-width:860px">
+  <h2 style="color:#d9a441;margin:4px 0 2px">🐞 Nahlásit chybu v aplikaci</h2>
+  <p style="font-size:.9rem;color:var(--text-dim);line-height:1.55;margin:8px 0 0">
+    Našli jste chybu v převodu, stavebnici nebo webu? Napište co nejpřesnější slovní popis: <strong>(1) co je špatně</strong> (kde, v jakém kroku, s jakým modelem/parametry), <strong>(2) jak by to mělo být správně</strong> (ideálně s ukázkou/odkazem na STL/OBJ/3MF vstup). Čím přesnější popis, tím rychlejší oprava.
+  </p>
+  <form id="hlaseni-form" action="api/formular-api.php" method="post" novalidate style="margin-top:12px">
+    <input type="hidden" name="web" value="" style="position:absolute;left:-9999px" tabindex="-1" autocomplete="off" aria-hidden="true">
+    <input type="hidden" name="ts0" value='<?php echo time(); ?>'>
+    <input type="hidden" name="token" value='<?php echo htmlspecialchars($faTok, ENT_QUOTES); ?>'>
+    <label style="display:block;font-size:.9rem;margin-top:8px"><strong>Typ hlášeného problému</strong>
+      <select name="typ" style="width:100%;max-width:420px">
+        <option value="prevod-geometrie">Převod / geometrie modelu</option>
+        <option value="leco-dily">Stavebnice LEČO (dílce, spoje, rozklad)</option>
+        <option value="export">Export STL / tisk</option>
+        <option value="web">Web / používání aplikace</option>
+        <option value="jina">Jiná chyba</option>
+      </select>
+    </label>
+    <label style="display:block;font-size:.9rem;margin-top:10px"><strong>Co je špatně (přesný popis, kde a v čem) *</strong>
+      <textarea name="co" rows="4" maxlength="3000" required style="width:100%" placeholder="např.: při převodu modelu X v měřítku 1:87 se v 5. vrstvě vylámou 3 dílce a nezůstávají spojené; parametry: …"></textarea>
+    </label>
+    <label style="display:block;font-size:.9rem;margin-top:10px"><strong>Jak by to mělo být správně *</strong>
+      <textarea name="jak" rows="3" maxlength="3000" required style="width:100%" placeholder="např.: spoj má být pevný jako v LEČO; podle…"></textarea>
+    </label>
+    <label style="display:block;font-size:.9rem;margin-top:10px">Kontakt (nepovinné — e-mail, jen pokud si přejete odpověď)
+      <input type="text" name="kontakt" maxlength="120" style="width:100%;max-width:420px">
+    </label>
+    <div style="margin-top:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+      <button type="submit" class="btn-primary">Odeslat hlášení</button>
+      <span id="hlaseni-status" style="font-size:.9rem;color:var(--text-dim)"></span>
+    </div>
+    <p style="font-size:.78rem;color:#8ea3b5;margin:10px 0 0">Přehled hlášení a stavů oprav: <a href="chyby.php" style="color:#7fb2e0">chyby.php</a>. Hlášení obsahující spam, reklamy nebo nebezpečný kód budou vymazána.</p>
+  </form>
+</section>
+
 <footer class="site-footer">
   <div class="wrap">
-    <p>STL2LEČO · <a href="https://klepeto.kuzelovi.cz/leco/">klepeto.kuzelovi.cz/leco</a> · <a href="statistiky.php" data-i18n="navStats">📊 Statistiky</a> · <a href="https://klepeto.kuzelovi.cz/rop/">ŘOP2STL</a> · <a href="https://github.com/Vilda007/stl2leco" target="_blank" rel="noopener">GitHub</a> · <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a></p>
+    <p>STL2LEČO · <a href="https://klepeto.kuzelovi.cz/leco/">klepeto.kuzelovi.cz/leco</a> · <a href="statistiky.php" data-i18n="navStats">📊 Statistiky</a> · <a href="chyby.php">🐞 Hlášení chyb</a> · <a href="https://klepeto.kuzelovi.cz/rop/">ŘOP2STL</a> · <a href="https://github.com/Vilda007/stl2leco" target="_blank" rel="noopener">GitHub</a> · <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a></p>
   </div>
 </footer>
 
 <script type="module">
+  import('./js/chyby-form.js?v=202612152240').catch(err => console.error('chyby form:', err));
   import('./js/app.js?v=202612152240')
     .then(m => m.initApp())
     .catch(err => {
