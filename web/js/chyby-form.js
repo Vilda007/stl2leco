@@ -3,6 +3,28 @@
   const form = document.getElementById('hlaseni-form');
   if (!form) return;
   const status = document.getElementById('hlaseni-status');
+
+  // Předvyplnění „co“ identifikací Releasu, Buildu a použitého leco-core
+  const coTa = form.querySelector('textarea[name=co]');
+  let prefillDone = false;
+  if (coTa) {
+    coTa.addEventListener('focus', function () {
+      if (prefillDone || coTa.value.trim()) return;
+      prefillDone = true;
+      const buildText = ((document.querySelector('.build-info, .build-meta') || {}).textContent || '').trim();
+      const verLine = (buildText && buildText !== '__LECO_BUILD_INFO__')
+        ? (buildText.replace(/\s*·\s*nasazeno\s+.*$/, '') + '\n')
+        : '';
+      if (verLine) {
+        coTa.value = verLine + 'Chyba: ';
+        if (typeof coTa.setSelectionRange === 'function') {
+          const pos = coTa.value.length;
+          try { coTa.setSelectionRange(pos, pos); } catch (e) {}
+        }
+      }
+    });
+  }
+
   form.addEventListener('submit', async function (ev) {
     ev.preventDefault();
     if (status) status.textContent = 'Odesílám…';
@@ -19,6 +41,7 @@
       if (j.status === 'ok') {
         if (status) status.textContent = '✓ Děkujeme! Hlášení č. ' + j.n + ' uloženo. (Přehled: chyby.php)';
         form.reset();
+        prefillDone = false;
         if (window.__hlaseniToken) window.__hlaseniToken();
       } else {
         if (status) status.textContent = '✗ ' + (j.msg || 'odeslání selhalo') + ' — načti stránku znovu a zkus to znovu.';

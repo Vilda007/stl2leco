@@ -143,6 +143,7 @@ DEFAULT_WEB_FILES = [
     'og-preview.png',
     'podpora-qr.jpg',
     'js/app.js',
+    'js/chyby-form.js',
     'js/i18n.js',
     'js/leco-core/polygon-ops.js',
     'js/leco-core/font-arial-black.js',
