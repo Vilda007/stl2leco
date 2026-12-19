@@ -1,5 +1,7 @@
 # STL2LEČO
 
+> [English version (README.en.md)](README.en.md)
+
 Online převodník libovolných 3D modelů (**STL**, **OBJ**, **3MF**) na 100 % vodotěsnou stavebnici **LEČO** (kompatibilní s roztečí 8,0 mm), běžící kompletně v prohlížeči.
 
 Živá aplikace: **https://klepeto.kuzelovi.cz/leco/**
