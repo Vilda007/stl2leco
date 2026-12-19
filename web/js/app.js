@@ -17,6 +17,7 @@ import {
 } from './mesh/legalize-slice.js?v=202612152240';
 
 const STATS_API = 'api/stats.php';
+loadManifold().catch(() => {});
 
 function pingStat(act, key) {
   try {

@@ -10,6 +10,7 @@ import {
   buildLegoPartTemplateMm, buildLegoCalibrationPlateMm,
   legalizeMesh, buildBrickPrintPlate, buildBrickLayerMesh, buildLegalizeZip, buildZipArchive,
 } from '../web/js/mesh/legalize.js';
+import { loadManifold } from '../web/js/mesh/csg-manifold.js';
 import {
   legalizeSliceMesh, buildSlicedPrintPlate, buildSlicedLayerMesh, buildSlicedZip,
 } from '../web/js/mesh/legalize-slice.js';
@@ -122,6 +123,7 @@ function assertValidMode2Kit(kit2, label) {
   }
 }
 
+await loadManifold();
 console.log('5. Testing Mode 1 (bricks) & Mode 2 (slice + 100% cone logo + 1:1 interlock) on sample models...');
 for (const id of ['pyramid', 'house', 'cone', 'cube']) {
   const s = buildSampleModel(id);
