@@ -329,8 +329,8 @@
   <form id="hlaseni-form" action="api/formular-api.php" method="post" novalidate style="margin-top:12px">
     <input type="hidden" name="web" value="" style="position:absolute;left:-9999px" tabindex="-1" autocomplete="off" aria-hidden="true">
     <input type="hidden" name="ts0" value='<?php echo time(); ?>'>
-    <input type="hidden" name="token" value='<?php echo htmlspecialchars($faTok, ENT_QUOTES); ?>
-    <input type="hidden" name="build" value="__LECO_BUILD_INFO_PLAIN__">'>
+    <input type="hidden" name="token" value='<?php echo htmlspecialchars($faTok, ENT_QUOTES); ?>'>
+    <input type="hidden" name="build" value="__LECO_BUILD_INFO_PLAIN__">
     <label style="display:block;font-size:.9rem;margin-top:8px"><strong>Typ hlášeného problému</strong>
       <select name="typ" style="width:100%;max-width:420px">
         <option value="prevod-geometrie">Převod / geometrie modelu</option>
