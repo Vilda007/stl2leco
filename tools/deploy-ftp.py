@@ -35,6 +35,7 @@ TEXT_EXTS = ('.php', '.js', '.html', '.css')
 GITHUB_REPO_URL = 'https://github.com/Vilda007/stl2leco'
 LECO_CORE_URL = 'https://github.com/Vilda007/leco-core'
 BUILD_INFO_TOKEN = '__LECO_BUILD_INFO__'
+BUILD_INFO_PLAIN_TOKEN = '__LECO_BUILD_INFO_PLAIN__'
 
 
 def _git_out(repo_dir, args):
@@ -133,6 +134,7 @@ DEFAULT_WEB_FILES = [
     'statistiky.php',
     'chyby.php',
     'api/stats.php',
+    'api/formular-api.php',
     'robots.txt',
     'sitemap.xml',
     'style.css',
@@ -201,7 +203,7 @@ def ensure_remote_dirs(ftp, home_dir, base_remote, rel_dir):
             ftp.cwd(part)
 
 
-def prepare_payload(src, rel, stamp, build_info_html):
+def prepare_payload(src, rel, stamp, build_info_html, build_info_plain=''):
     with open(src, 'rb') as fp:
         raw = fp.read()
     ext = os.path.splitext(rel)[1].lower()
@@ -212,6 +214,8 @@ def prepare_payload(src, rel, stamp, build_info_html):
     replaced_b = txt.count(BUILD_INFO_TOKEN)
     if replaced_v:
         txt = txt.replace('?v=LATEST', f'?v={stamp}')
+    if BUILD_INFO_PLAIN_TOKEN in txt:
+        txt = txt.replace(BUILD_INFO_PLAIN_TOKEN, html.escape(build_info_plain, True))
     if replaced_b:
         txt = txt.replace(BUILD_INFO_TOKEN, build_info_html)
     return txt.encode('utf-8'), replaced_v, replaced_b
@@ -231,7 +235,7 @@ def main():
             print(f'  ✗ {rel}: chybí lokálně ({src})')
             missing = True
             continue
-        payload, _, _ = prepare_payload(src, rel, stamp, build_html)
+        payload, _, _ = prepare_payload(src, rel, stamp, build_html, build_plain)
         total_bytes += len(payload)
         if DRY:
             print(f'  [dry] {rel:34s} {len(payload):8d} B  ->  /{REMOTE}/{rel}')
@@ -260,7 +264,7 @@ def main():
     ok = True
     for rel in FILES:
         src = os.path.join(LOCALDIR, *rel.split('/'))
-        payload, _, _ = prepare_payload(src, rel, stamp, build_html)
+        payload, _, _ = prepare_payload(src, rel, stamp, build_html, build_plain)
         n = len(payload)
         rel_dir, fname = os.path.split(rel)
         ensure_remote_dirs(ftp, home_dir, REMOTE, rel_dir)

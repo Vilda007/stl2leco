@@ -227,13 +227,15 @@ $row = implode(chr(31), array(
   fa_row_esc($co),
   fa_row_esc($jak),
   fa_row_esc($kontakt),
-  'čeká'
+  'čeká',
+  fa_row_esc($build)
 ));
 if (!fa_line_append($file, $row)) { fa_out('err', 'server: zápis se nepovedl', 0); }
 fa_mail_notify($dataDir,
   'STL2LEČO: Hlášení #' . $n . ' — ' . $cid . ' (' . $typ . ')',
   "Nové hlášení chyby #" . $n . "\r\n"
   . "Typ: " . $typ . "\r\n"
+  . ($build === '' ? '' : "Verze: " . $build . "\r\n")
   . "Co je špatně:\r\n" . $co . "\n\r\n"
   . "Jak by to mělo být správně:\r\n" . $jak . "\n\r\n"
   . "Kontakt: " . ($kontakt === '' ? '—' : $kontakt) . "\n\r\n"

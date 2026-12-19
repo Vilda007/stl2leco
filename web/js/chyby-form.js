@@ -3,28 +3,6 @@
   const form = document.getElementById('hlaseni-form');
   if (!form) return;
   const status = document.getElementById('hlaseni-status');
-
-  // Předvyplnění „co“ identifikací Releasu, Buildu a použitého leco-core
-  const coTa = form.querySelector('textarea[name=co]');
-  let prefillDone = false;
-  if (coTa) {
-    coTa.addEventListener('focus', function () {
-      if (prefillDone || coTa.value.trim()) return;
-      prefillDone = true;
-      const buildText = ((document.querySelector('.build-info, .build-meta') || {}).textContent || '').trim();
-      const verLine = (buildText && buildText !== '__LECO_BUILD_INFO__')
-        ? (buildText.replace(/\s*·\s*nasazeno\s+.*$/, '') + '\n')
-        : '';
-      if (verLine) {
-        coTa.value = verLine + 'Chyba: ';
-        if (typeof coTa.setSelectionRange === 'function') {
-          const pos = coTa.value.length;
-          try { coTa.setSelectionRange(pos, pos); } catch (e) {}
-        }
-      }
-    });
-  }
-
   form.addEventListener('submit', async function (ev) {
     ev.preventDefault();
     if (status) status.textContent = 'Odesílám…';
@@ -32,6 +10,13 @@
     const fd = new FormData(form);
     const body = new URLSearchParams();
     for (const [k, v] of fd.entries()) body.append(k, v);
+    const bInp = form.querySelector('input[name=build]');
+    let buildVal = (bInp && bInp.value) ? bInp.value.trim() : '';
+    if (!buildVal || buildVal.indexOf('__LECO_BUILD_') === 0) {
+      const ft = ((document.querySelector('.build-info, .build-meta') || {}).textContent || '').trim();
+      buildVal = (ft && ft.indexOf('__LECO_BUILD_') !== 0) ? ft : '';
+    }
+    if (buildVal) body.set('build', buildVal);
     // minimální čekání — server odmítá <4 s od načtení
     const elapsed = Date.now() - (window.__hlaseniLoadedAt || Date.now());
     if (elapsed < 4200) await new Promise((r) => setTimeout(r, 4200 - elapsed));
@@ -41,7 +26,6 @@
       if (j.status === 'ok') {
         if (status) status.textContent = '✓ Děkujeme! Hlášení č. ' + j.n + ' uloženo. (Přehled: chyby.php)';
         form.reset();
-        prefillDone = false;
         if (window.__hlaseniToken) window.__hlaseniToken();
       } else {
         if (status) status.textContent = '✗ ' + (j.msg || 'odeslání selhalo') + ' — načti stránku znovu a zkus to znovu.';

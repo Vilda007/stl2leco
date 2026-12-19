@@ -53,7 +53,7 @@ if (is_file($file)) {
     $l = trim($l);
     if ($l === '') continue;
     $parts = explode(chr(31), $l);
-    if (count($parts) == 9) $rows[] = $parts;
+    if (count($parts) >= 9) $rows[] = $parts;
   }
 }
 if (!count($rows)) {
@@ -69,13 +69,14 @@ if (!count($rows)) {
     $stavHtml = $stvMatch !== ''
       ? '<a class="back" href="https://github.com/Vilda007/stl2leco/issues/' . $stvMatch . '" target="_blank" rel="noopener">issue #' . $stvMatch . ' ↗</a>'
       : '<span class="' . $stavCls . '">' . f_esc($stav) . '</span>';
+    $buildCol = (count($p) >= 10 && $p[9] !== '') ? '<br><small>' . f_esc($p[9]) . '</small>' : '';
     echo '<tr><td>' . f_esc($p[0]) . '</td>'
        . '<td>' . f_esc($p[4]) . '</td>'
        . '<td>' . f_render_field($p[5]) . '</td>'
        . '<td>' . f_render_field($p[6]) . '</td>'
        . '<td>' . ($p[7] !== '' ? '<span class="b-done">Ano</span>' : '<span class="b-wait">Ne</span>') . '</td>'
        . '<td>' . $stavHtml . '</td>'
-       . '<td><small>' . f_esc($p[1]) . '</small></td></tr>';
+       . '<td><small>' . f_esc($p[1]) . '</small>' . $buildCol . '</td></tr>';
   }
   echo '</tbody></table>';
   echo '<p class="fine">Celkem ' . count($rows) . ' hlášení.</p>';
