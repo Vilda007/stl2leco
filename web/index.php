@@ -359,12 +359,13 @@
 <footer class="site-footer">
   <div class="wrap">
     <p>STL2LEČO · <a href="https://klepeto.kuzelovi.cz/leco/">klepeto.kuzelovi.cz/leco</a> · <a href="statistiky.php" data-i18n="navStats">📊 Statistiky</a> · <a href="chyby.php">🐞 Hlášení chyb</a> · <a href="https://klepeto.kuzelovi.cz/rop/">ŘOP2STL</a> · <a href="https://github.com/Vilda007/stl2leco" target="_blank" rel="noopener">GitHub</a> · <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a></p>
+    <p class="fine build-info">__LECO_BUILD_INFO__</p>
   </div>
 </footer>
 
 <script type="module">
-  import('./js/chyby-form.js?v=202612152240').catch(err => console.error('chyby form:', err));
-  import('./js/app.js?v=202612152240')
+  import('./js/chyby-form.js?v=LATEST').catch(err => console.error('chyby form:', err));
+  import('./js/app.js?v=LATEST')
     .then(m => m.initApp())
     .catch(err => {
       console.error('STL2LEČO init error:', err);
