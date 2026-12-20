@@ -726,4 +726,11 @@ export function initApp() {
   applyLanguage(state.lang);
   const initial = buildSampleModel('cone');
   loadRawMesh(t(state.lang, 'sampleNames').cone, initial.mesh, initial.format, 'cone');
+
+  // If Manifold WASM finishes loading after the initial pure-JS slice, seamlessly upgrade to 3D CSG
+  loadManifold().then(() => {
+    if (state.normMesh && state.legMode === 'slice' && state.kit && !state.kit.usedWasm) {
+      rebuildLeco();
+    }
+  }).catch(() => {});
 }
