@@ -1,0 +1,53 @@
+name: QA
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  qa-stl2leco:
+    name: QA STL2LEČO & deploy check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run STL2LEČO QA suite (WASM + parsers + Mode 1 & 2)
+        run: node tools/qa-stl2leco.mjs
+      - name: Check JS syntax of web modules
+        run: node --check web/js/app.js && node --check web/js/mesh/legalize.js && node --check web/js/mesh/legalize-slice.js
+      - name: Verify deploy-ftp.py file manifest (dry-run)
+        run: python3 tools/deploy-ftp.py --dry-run
+
+  leco-core-sync:
+    name: Ověření shody s leco-core (VERSION.json)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: stl2leco
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Read pinned leco-core commit from VERSION.json
+        id: ver
+        run: |
+          SHA=$(python3 -c "import json; print(json.load(open('stl2leco/web/js/leco-core/VERSION.json'))['commit'])")
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+      - name: Checkout Vilda007/leco-core at pinned commit
+        uses: actions/checkout@v4
+        with:
+          repository: Vilda007/leco-core
+          ref: ${{ steps.ver.outputs.sha }}
+          path: leco-core
+      - name: Verify web/js/leco-core matches pinned leco-core/src
+        working-directory: stl2leco
+        run: LECO_CORE_DIR="$GITHUB_WORKSPACE/leco-core" python3 tools/sync-leco-core.py --check
