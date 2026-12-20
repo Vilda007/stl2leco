@@ -1145,6 +1145,35 @@ function nudgeCutsAwayFromPoints(cuts, pts, minClearMm, minBound, maxBound) {
   return out.sort((a, b) => a - b);
 }
 
+/**
+ * Hlášení rop2stl #9: move x/y piece cut planes into the nearest JOINT GAP between
+ * engine-placed stud centers so a cut never bisects a stud ring (minClear around every
+ * center). Deterministic: the gap position closest to the original plane wins; planes
+ * already clear stay put.
+ */
+function nudgeCutsBetweenJointGaps(cuts, pts, minClearMm, minBound, maxBound) {
+  if (!pts || !pts.length) return cuts;
+  const sorted = [...new Set(pts.map((v) => Math.round(v * 1000) / 1000))].sort((a, b) => a - b);
+  const gaps = [];
+  for (let i = 0; i + 1 < sorted.length; i++) {
+    if (sorted[i + 1] - sorted[i] >= minClearMm * 2 + 0.05) gaps.push((sorted[i] + sorted[i + 1]) / 2);
+  }
+  gaps.unshift(sorted[0] - minClearMm - 8);
+  gaps.push(sorted[sorted.length - 1] + minClearMm + 8);
+  const loB = minBound + 14, hiB = maxBound - 14;
+  const out = [];
+  for (const c0 of cuts) {
+    if (c0 >= loB && c0 <= hiB && sorted.every((p) => Math.abs(c0 - p) >= minClearMm)) { out.push(c0); continue; }
+    let best = null, bestD = Infinity;
+    for (const g of gaps) {
+      const d = Math.abs(g - c0);
+      if (d < bestD && g >= loB && g <= hiB && sorted.every((p) => Math.abs(g - p) >= minClearMm)) { best = g; bestD = d; }
+    }
+    out.push(best !== null ? best : c0);
+  }
+  return out.sort((a, b) => a - b);
+}
+
 // ============================================================================
 // 3. UNIFIED MULTI-STORY SLICER WITH AUTOMATIC SLIVER MERGING & 100% CONNECTORS
 // ============================================================================
@@ -1938,12 +1967,15 @@ function clipSingleBodyWithJoints(xyBodyMb, zBotCut, zTopCut, botPts, topPts, pr
   let topJointPts = [];
   const studR = (fit && fit.studR) || LEGO_STUD_R;
   const sockR = (fit && fit.sockR) || LEGO_SOCK_R;
+  // Joint-edge clearance: ring must fit INSIDE the piece footprint (hlášení #9 — half-studs at piece seams).
+  // Old constant 2.4 mm dates from Ø4.5 joints; with studs Ø5.00/sockets Ø5.20 the ring radius is 2.5/2.6!
+  const jR = Math.max(studR, sockR) + 0.36;
   const hadBotCut = zBotCut !== null && (preserveHangingBot ? (b0.minZ <= zBotCut + 0.08 && b0.maxZ > zBotCut + 0.5) : (b0.minZ < zBotCut - 0.02));
   const hadTopCut = zTopCut !== null && b0.maxZ > zTopCut + 0.02;
 
   if (hadBotCut) {
     const subBot = botPts.filter(([gx, gy]) =>
-      gx > b0.minX + 2.4 && gx < b0.maxX - 2.4 && gy > b0.minY + 2.4 && gy < b0.maxY - 2.4
+      gx > b0.minX + jR && gx < b0.maxX - jR && gy > b0.minY + jR && gy < b0.maxY - jR
     );
     const botRay = (!preserveHangingBot && subBot.length > 0) ? buildPieceRay(mb, b0) : null;
     const resB = preserveHangingBot
@@ -1958,7 +1990,7 @@ function clipSingleBodyWithJoints(xyBodyMb, zBotCut, zTopCut, botPts, topPts, pr
   let preTopMb = mb;
   if (hadTopCut) {
     const subTop = topPts.filter(([gx, gy]) =>
-      gx > b0.minX + 2.4 && gx < b0.maxX - 2.4 && gy > b0.minY + 2.4 && gy < b0.maxY - 2.4
+      gx > b0.minX + jR && gx < b0.maxX - jR && gy > b0.minY + jR && gy < b0.maxY - jR
     );
     const resT = clipMeshByPlane(mb, 2, zTopCut, false, { mode: 'studs', candidatePts: subTop, studR, sockR });
     mb = resT.mesh;
@@ -2356,6 +2388,13 @@ function _sliceShellsIntoLegoPiecesImpl(concreteRaw, topAddonRaw, fitOpts, csg) 
   const isCorrugated = Boolean(fitOpts && fitOpts.isCorrugated);
   const allowMultiLayerRoofStuds = Boolean(fitOpts && fitOpts.allowMultiLayerRoofStuds);
   const thinDenseCore = Boolean(fitOpts && fitOpts.thinDenseCore);
+  // Hlášení rop2stl #9: engine-placed LEČO studs/sockets ([x,y,z0,z1] mm) that the x/y
+  // piece cuts must NOT bisect — cuts are nudged into the joint gaps instead.
+  const avoidJointPts = Array.isArray(fitOpts && fitOpts.avoidJointPts)
+    ? fitOpts.avoidJointPts.filter((a) => Array.isArray(a) && a.length >= 4 &&
+        Number.isFinite(a[0]) && Number.isFinite(a[1]) && Number.isFinite(a[2]) && Number.isFinite(a[3]))
+    : [];
+  const jointClearMm = Math.max(fit.studR, fit.sockR) + 0.36;
 
   const allRaw = [...concreteRaw, ...topAddonRaw];
   if (!allRaw.length) return null;
@@ -2477,7 +2516,13 @@ function _sliceShellsIntoLegoPiecesImpl(concreteRaw, topAddonRaw, fitOpts, csg) 
     const shSpan = Math.max(1, zEnd - zStart);
 
     const minCourseH = 9.6;
-    const internalCuts = chooseOptimalZCutPlanes(sh, zStart, zEnd, targetDz, minCourseH);
+    let internalCuts = chooseOptimalZCutPlanes(sh, zStart, zEnd, targetDz, minCourseH);
+    // Hlášení rop2stl #9: a horizontal z-cut slicing straight through a standing engine stud
+    // (z-cand inside the stud band at its xy) is avoided when alternatives exist.
+    if (avoidJointPts.length && internalCuts.length) {
+      const safe = internalCuts.filter((z) => !avoidJointPts.some(([, , z0, z1]) => z > z0 + 0.15 && z < z1 - 0.1));
+      if (safe.length) internalCuts = safe;
+    }
     const nCourses = internalCuts.length + 1;
 
     for (let ci = 0; ci < nCourses; ci++) {
@@ -2522,6 +2567,18 @@ function _sliceShellsIntoLegoPiecesImpl(concreteRaw, topAddonRaw, fitOpts, csg) 
       const Lsh = layers[iz].sh;
       xc = nudgeCutsAwayFromParallelWalls(xc, 0, Lsh.mb, 5.8, Lsh.bb.minX, Lsh.bb.maxX, Lsh.role === 'strecha' ? null : [layers[iz].zBotCut, layers[iz].zTopCut]);
       yc = nudgeCutsAwayFromParallelWalls(yc, 1, Lsh.mb, 5.8, Lsh.bb.minY, Lsh.bb.maxY, Lsh.role === 'strecha' ? null : [layers[iz].zBotCut, layers[iz].zTopCut]);
+      // Hlášení rop2stl #9: the layer's x/y cuts must fall between engine studs whose
+      // z-band overlaps this layer — otherwise the vertical cut bisects the stud ring.
+      if (avoidJointPts.length) {
+        const zLo = (layers[iz].zBotCut != null ? layers[iz].zBotCut : Lsh.bb.minZ) - 0.4;
+        const zHi = (layers[iz].zTopCut != null ? layers[iz].zTopCut : Lsh.bb.maxZ) + 0.4;
+        const sxPts = [], syPts = [];
+        for (const [px, py, pz0, pz1] of avoidJointPts) {
+          if (pz1 >= zLo && pz0 <= zHi) { sxPts.push(px); syPts.push(py); }
+        }
+        if (sxPts.length) xc = nudgeCutsBetweenJointGaps(xc, sxPts, jointClearMm, gMinX, gMaxX);
+        if (syPts.length) yc = nudgeCutsBetweenJointGaps(yc, syPts, jointClearMm, gMinY, gMaxY);
+      }
       layerXCuts.push(xc);
       layerYCuts.push(yc);
     }
@@ -2647,6 +2704,8 @@ function _sliceShellsIntoLegoPiecesImpl(concreteRaw, topAddonRaw, fitOpts, csg) 
   }
 
   // Pass 2: Symmetric 2-way concrete-to-concrete 1-to-1 seam synchronization!
+  // Repair carves (studs/sockets) must keep the full joint ring inside the piece footprint (hlášení #9).
+  const jE = Math.max(fit.studR, fit.sockR) + 0.36;
   let interlockRepaired = 0;
   for (let iz = 0; iz < layers.length - 1; iz++) {
     const lows = pieces.filter(p => p.iz === iz);
@@ -2678,7 +2737,7 @@ function _sliceShellsIntoLegoPiecesImpl(concreteRaw, topAddonRaw, fitOpts, csg) 
         // 2) Covered solidly by an upper piece without socket yet? Try carving!
         const coverHr = highRays.find(hr => {
           const hb = hr.p.bbox;
-          if (sx < hb.minX + 0.1 || sx > hb.maxX - 0.1 || sy < hb.minY + 0.1 || sy > hb.maxY - 0.1) return false;
+          if (sx < hb.minX + jE || sx > hb.maxX - jE || sy < hb.minY + jE || sy > hb.maxY - jE) return false;
           const hh = verticalRayHits(hr.ray, sx, sy);
           return hh && hh.length >= 2 && Math.abs(hh[0] - zS) <= 0.45;
         });
@@ -2717,7 +2776,7 @@ function _sliceShellsIntoLegoPiecesImpl(concreteRaw, topAddonRaw, fitOpts, csg) 
         }
         const coverLr = lowRays.find(lr => {
           const lb = lr.p.bbox;
-          return bx > lb.minX + 2.4 && bx < lb.maxX - 2.4 && by > lb.minY + 2.4 && by < lb.maxY - 2.4 && lr.p.hadTopCut;
+          return bx > lb.minX + jE && bx < lb.maxX - jE && by > lb.minY + jE && by < lb.maxY - jE && lr.p.hadTopCut;
         });
         if (coverLr && coverLr.p.zTopCut !== null) {
           const resS = carvePlanarSurfaceJoints(coverLr.p.mesh, coverLr.ray, 'top', [{ x: bx, y: by, r: fit.studR, depth: LEGO_STUD_H, isStud: true }], { zTarget: coverLr.p.zTopCut, zTol: 0.14 });
@@ -2912,7 +2971,7 @@ function _sliceShellsIntoLegoPiecesImpl(concreteRaw, topAddonRaw, fitOpts, csg) 
   };
 
   for (const p of pieces) {
-    if (p.role === 'periscope' || p.role === 'hatch') continue;
+    if (p.role === 'periscope' || p.role === 'hatch' || p.role === 'embrasure') continue;
     if (p.iz > 0 && p.botSockets === 0 && p.zBotCut !== null) {
       const candLows = pieces.filter(lo =>
         lo !== p && lo.iz < p.iz && lo.zTopCut !== null && Math.abs(lo.zTopCut - p.zBotCut) <= 0.35 &&
@@ -2937,7 +2996,7 @@ function _sliceShellsIntoLegoPiecesImpl(concreteRaw, topAddonRaw, fitOpts, csg) 
 
   // Pass 2d-islands: Pin every unpinned top/bottom cut-cap island & protruding T-wall pier (>= 5.65 mm wide)!
   for (const p of pieces) {
-    if (p.role === 'periscope' || p.role === 'hatch') continue;
+    if (p.role === 'periscope' || p.role === 'hatch' || p.role === 'embrasure') continue;
     if (p.zTopCut !== null) {
       const tPatches = extractCoplanarZPatches(p.mesh, p.zTopCut, true);
       const candHighs = pieces.filter(hi =>
@@ -3455,7 +3514,7 @@ function _sliceShellsIntoLegoPiecesImpl(concreteRaw, topAddonRaw, fitOpts, csg) 
   // Pass 5b: Optional baseplate anti-studs on resting bottom surface (or automatic fallback on 1-layer flat parts)
   if (bottomAntistudsOpt || allowAutoBaseSocket) {
     for (const p of pieces) {
-      if (p.role === 'periscope' || p.role === 'hatch' || p.role === 'grass') continue;
+      if (p.role === 'periscope' || p.role === 'hatch' || p.role === 'embrasure' || p.role === 'grass') continue;
       const needsAutoBaseSocket = allowAutoBaseSocket && (p.botSockets + p.topStuds) === 0 && !roofStudsOpt;
       if ((bottomAntistudsOpt && p.iz === 0 && !p.hadBotCut) || (needsAutoBaseSocket && !p.hadBotCut)) {
         const pbb = p.bbox;
@@ -3538,14 +3597,14 @@ function _sliceShellsIntoLegoPiecesImpl(concreteRaw, topAddonRaw, fitOpts, csg) 
   // Pass 6c: Carve constant-size 0.2 mm negative Traffic Cone logo on the underside of EVERY structural piece!
   let coneLogosPlaced = 0;
   for (const p of pieces) {
-    if (p.role === 'periscope' || p.role === 'hatch') continue;
+    if (p.role === 'periscope' || p.role === 'hatch' || p.role === 'embrasure') continue;
     let logoRes = carveConeLogoOnBottom(p.mesh, p.botJointPts || [], fit.sockR);
     // Fallback: if dense anti-studs on a narrow piece block every 3.6x4.8 mm spot, free 1 redundant mated stud/socket pair!
     if (!logoRes.placed && (p.botJointPts || []).length >= 2 && p._xyMb && p.hadBotCut && p.zBotCut !== null) {
       for (let dropIdx = 0; dropIdx < p.botJointPts.length && !logoRes.placed; dropIdx++) {
         const [dx, dy, dz] = p.botJointPts[dropIdx];
         const mateLo = pieces.find(lo =>
-          lo !== p && lo.role !== 'periscope' && lo.role !== 'hatch' &&
+          lo !== p && lo.role !== 'periscope' && lo.role !== 'hatch' && lo.role !== 'embrasure' &&
           (lo.topJointPts || []).length >= 2 && lo._xyMb && lo.hadTopCut && lo.zTopCut !== null &&
           lo.topJointPts.some(([tx, ty, tz]) => Math.abs(tx - dx) <= 0.45 && Math.abs(ty - dy) <= 0.45 && Math.abs((tz ?? dz) - dz) <= 0.55)
         );
@@ -3614,8 +3673,8 @@ function _sliceShellsIntoLegoPiecesImpl(concreteRaw, topAddonRaw, fitOpts, csg) 
   const isExposedStud = (p, sx, sy) => (p.exposedTopStudPts || []).some(([ex, ey]) => Math.abs(ex - sx) < 0.25 && Math.abs(ey - sy) < 0.25);
 
   for (const p of pieces) {
-    if (p.role === 'periscope' || p.role === 'hatch') {
-      p.matedConnections = p.botPegs;
+    if (p.role === 'periscope' || p.role === 'hatch' || p.role === 'embrasure') {
+      p.matedConnections = p.role === 'embrasure' ? 2 : p.botPegs;
       continue;
     }
     structCount++;
@@ -3701,10 +3760,11 @@ function _sliceShellsIntoLegoPiecesImpl(concreteRaw, topAddonRaw, fitOpts, csg) 
     multiConnRatio: structCount ? +(multiConnCount / structCount).toFixed(3) : 1,
   };
 
-  // Re-index active layers cleanly (structural Vxx-yy, standalone periscopes P01..)
-  const structuralPieces = pieces.filter(p => p.role !== 'periscope' && p.role !== 'hatch');
+  // Re-index active layers cleanly (structural Vxx-yy, standalone periscopes P01.., hatches PK01.., embrasures ST01..)
+  const structuralPieces = pieces.filter(p => p.role !== 'periscope' && p.role !== 'hatch' && p.role !== 'embrasure');
   const periscopePieces = pieces.filter(p => p.role === 'periscope');
   const hatchPieces = pieces.filter(p => p.role === 'hatch');
+  const embrasurePieces = pieces.filter(p => p.role === 'embrasure');
   const usedLayers = [...new Set(structuralPieces.map(p => p.iz))].sort((a, b) => a - b);
   const layerRemap = new Map(usedLayers.map((oldIz, newIz) => [oldIz, newIz]));
   const layerCounts = new Array(usedLayers.length).fill(0);
@@ -3722,8 +3782,12 @@ function _sliceShellsIntoLegoPiecesImpl(concreteRaw, topAddonRaw, fitOpts, csg) 
     hatchPieces[hi].iz = addonLayerIz;
     hatchPieces[hi].code = `PK${String(hi + 1).padStart(2, '0')}`;
   }
+  for (let ei = 0; ei < embrasurePieces.length; ei++) {
+    embrasurePieces[ei].iz = addonLayerIz;
+    embrasurePieces[ei].code = `ST${String(ei + 1).padStart(2, '0')}`;
+  }
 
-  const addonCount = periscopePieces.length + hatchPieces.length;
+  const addonCount = periscopePieces.length + hatchPieces.length + embrasurePieces.length;
   const totalLayerCount = usedLayers.length + (addonCount ? 1 : 0);
   if (addonCount) layerCounts.push(addonCount);
 
@@ -3737,6 +3801,7 @@ function _sliceShellsIntoLegoPiecesImpl(concreteRaw, topAddonRaw, fitOpts, csg) 
     sockDiamMm: fit.sockDiamMm,
     pieces,
     periscopeCount: periscopePieces.length,
+    embrasureCount: embrasurePieces.length,
     coneLogosPlaced,
     nLayers: totalLayerCount,
     layerCounts,
@@ -4100,13 +4165,13 @@ function weldZeroConnectorOrphans(pieces, csg = null) {
     let weldedAny = false;
     for (let pi = 0; pi < pieces.length; pi++) {
       const orphan = pieces[pi];
-      if (orphan.role === 'periscope' || orphan.role === 'hatch') continue;
+      if (orphan.role === 'periscope' || orphan.role === 'hatch' || orphan.role === 'embrasure') continue;
       if ((orphan.botSockets + orphan.topStuds) > 0) continue;
 
       let welded = false;
       if (orphan.zBotCut !== null) {
         const lowHosts = pieces.filter(h =>
-          h !== orphan && h.role !== 'periscope' && h.role !== 'hatch' &&
+          h !== orphan && h.role !== 'periscope' && h.role !== 'hatch' && h.role !== 'embrasure' &&
           (h.botSockets + h.topStuds) > 0 &&
           h.bbox.maxZ >= orphan.zBotCut - 0.12 &&
           h.bbox.maxX > orphan.bbox.minX + 1.0 && h.bbox.minX < orphan.bbox.maxX - 1.0 &&
@@ -4121,7 +4186,7 @@ function weldZeroConnectorOrphans(pieces, csg = null) {
       }
       if (!welded && orphan.zTopCut !== null) {
         const highHosts = pieces.filter(h =>
-          h !== orphan && h.role !== 'periscope' && h.role !== 'hatch' &&
+          h !== orphan && h.role !== 'periscope' && h.role !== 'hatch' && h.role !== 'embrasure' &&
           (h.botSockets + h.topStuds) > 0 &&
           h.bbox.minZ <= orphan.zTopCut + 0.12 &&
           h.bbox.maxX > orphan.bbox.minX + 1.0 && h.bbox.minX < orphan.bbox.maxX - 1.0 &&
@@ -4137,7 +4202,7 @@ function weldZeroConnectorOrphans(pieces, csg = null) {
       // Fallback for vertical-cut / side-adjacent orphans when Manifold CSG is available
       if (!welded && csg) {
         const sideHosts = pieces.filter(h =>
-          h !== orphan && h.role !== 'periscope' && h.role !== 'hatch' &&
+          h !== orphan && h.role !== 'periscope' && h.role !== 'hatch' && h.role !== 'embrasure' &&
           h.mat === orphan.mat &&
           (h.botSockets + h.topStuds) > 0 &&
           h.bbox.maxX >= orphan.bbox.minX - 0.15 && h.bbox.minX <= orphan.bbox.maxX + 0.15 &&
@@ -4417,13 +4482,15 @@ export function buildSlicedBomText(kit) {
   lines.push('=== PŘEHLED DÍLKŮ PO VRSTVÁCH ===');
   for (let iz = 0; iz < kit.nLayers; iz++) {
     const lp = kit.pieces.filter(p => p.iz === iz);
-    const isAddonLayer = lp.length > 0 && lp.every(p => p.role === 'periscope' || p.role === 'hatch');
-    lines.push(`\n${isAddonLayer ? 'Samostatné příslušenství (periskopy / poklop)' : `Vrstva ${String(iz + 1).padStart(2, '0')}`} (${lp.length} dílků):`);
+    const isAddonLayer = lp.length > 0 && lp.every(p => p.role === 'periscope' || p.role === 'hatch' || p.role === 'embrasure');
+    lines.push(`\n${isAddonLayer ? 'Samostatné příslušenství (periskopy / poklop / střílny)' : `Vrstva ${String(iz + 1).padStart(2, '0')}`} (${lp.length} dílků):`);
     for (const p of lp) {
       if (p.role === 'periscope') {
         lines.push(`  - ${p.code}  ${p.wMm} × ${p.dMm} × ${p.hMm} mm  [samostatný periskop: čep Ø ${p.pegDiamMm} mm -> slot Ø ${p.slotDiamMm} mm]  [${p.mat}]`);
       } else if (p.role === 'hatch') {
         lines.push(`  - ${p.code}  ${p.wMm} × ${p.dMm} × ${p.hMm} mm  [samostatný ocelový poklop šachty na 2 pantech]  [${p.mat}]`);
+      } else if (p.role === 'embrasure') {
+        lines.push(`  - ${p.code}  ${p.wMm} × ${p.dMm} × ${p.hMm} mm  [samostatná ocelolitinová střílna (${p.embrasureLabel || p.code})]  [${p.mat}]`);
       } else {
         const slotInfo = p.topSlots ? `, sloty periskopů: ${p.topSlots}×` : '';
         lines.push(`  - ${p.code}  ${p.wMm} × ${p.dMm} × ${p.hMm} mm  [dole: ${p.botSockets}× anti-stud, nahoře: ${p.topStuds}× stud${slotInfo}]  [${p.mat}]`);
@@ -4434,18 +4501,20 @@ export function buildSlicedBomText(kit) {
 }
 
 export function buildSlicedPartsOnlyZip(kit, tag = 'rop2stl-leco-rez') {
+  const prefix = (kit.meta && kit.meta.stlPrefix) || (kit.spec ? 'rop2stl' : 'stl2leco');
   const entries = [{ name: 'soupiska-a-navod-BOM.txt', data: buildSlicedBomText(kit) }];
   for (const p of kit.pieces) {
-    const matLabel = p.role === 'periscope' ? 'periskop' : (p.role === 'hatch' ? 'poklop' : p.mat);
+    const matLabel = p.role === 'periscope' ? 'periskop' : (p.role === 'hatch' ? 'poklop' : (p.role === 'embrasure' ? 'strilna' : p.mat));
     entries.push({
       name: `dily/${p.code}_${matLabel}.stl`,
-      data: meshToBinarySTL(p.mesh, 1.0, { headerText: `rop2stl lecalizuj-slice ${tag} ${p.code}` }),
+      data: meshToBinarySTL(p.mesh, 1.0, { headerText: `${prefix} lecalizuj-slice ${tag} ${p.code}` }),
     });
   }
   return buildZipArchive(entries);
 }
 
 export function buildSlicedZip(kit, tag = 'rop2stl-leco-rez') {
+  const prefix = (kit.meta && kit.meta.stlPrefix) || (kit.spec ? 'rop2stl' : 'stl2leco');
   const entries = [];
   entries.push({ name: 'soupiska-a-navod-BOM.txt', data: buildSlicedBomText(kit) });
 
@@ -4455,7 +4524,7 @@ export function buildSlicedZip(kit, tag = 'rop2stl-leco-rez') {
     const suf = plates.length > 1 ? `-p${pi + 1}` : '';
     entries.push({
       name: `desky/${tag}-deska${suf}.stl`,
-      data: meshToBinarySTL(p.mesh, 1.0, { headerText: `rop2stl lecalizuj-slice ${tag} plate${suf} (${p.count} pcs)` }),
+      data: meshToBinarySTL(p.mesh, 1.0, { headerText: `${prefix} lecalizuj-slice ${tag} plate${suf} (${p.count} pcs)` }),
     });
   }
 
@@ -4465,15 +4534,15 @@ export function buildSlicedZip(kit, tag = 'rop2stl-leco-rez') {
     const n2 = String(iz + 1).padStart(2, '0');
     entries.push({
       name: `vrstvy/vrstva-${n2}_${layer.count}ks.stl`,
-      data: meshToBinarySTL(layer.mesh, 1.0, { headerText: `rop2stl lecalizuj-slice ${tag} layer-${n2}` }),
+      data: meshToBinarySTL(layer.mesh, 1.0, { headerText: `${prefix} lecalizuj-slice ${tag} layer-${n2}` }),
     });
   }
 
   for (const p of kit.pieces) {
-    const matLabel = p.role === 'periscope' ? 'periskop' : (p.role === 'hatch' ? 'poklop' : p.mat);
+    const matLabel = p.role === 'periscope' ? 'periskop' : (p.role === 'hatch' ? 'poklop' : (p.role === 'embrasure' ? 'strilna' : p.mat));
     entries.push({
       name: `dily/${p.code}_${matLabel}.stl`,
-      data: meshToBinarySTL(p.mesh, 1.0, { headerText: `rop2stl lecalizuj-slice ${tag} ${p.code}` }),
+      data: meshToBinarySTL(p.mesh, 1.0, { headerText: `${prefix} lecalizuj-slice ${tag} ${p.code}` }),
     });
   }
 
