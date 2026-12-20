@@ -84,7 +84,7 @@ $started = (int)$st['started'];
 
 <footer class="site-footer">
   <div class="wrap">
-    <p>STL2LEČO · <a href="index.php">Zpět do převodníku</a> · <a href="https://klepeto.kuzelovi.cz/rop/">ŘOP2STL</a> · <a href="https://github.com/Vilda007/stl2leco" target="_blank" rel="noopener">GitHub</a></p>
+    <p>STL2LEČO · <a href="index.php">Zpět do převodníku</a> · <a href="https://klepeto.kuzelovi.cz/rop/">ŘOP2STL</a> · <a href="mailto:vilem@kuzelovi.cz">✉️ vilem@kuzelovi.cz</a> · <a href="https://github.com/Vilda007/stl2leco" target="_blank" rel="noopener">GitHub</a></p>
     <p class="fine build-info">__LECO_BUILD_INFO__</p>
   </div>
 </footer>

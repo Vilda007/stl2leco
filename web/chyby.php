@@ -85,7 +85,7 @@ if (!count($rows)) {
 </div>
 <footer class="site-footer">
   <div class="wrap">
-    <p>STL2LEČO · <a href="https://klepeto.kuzelovi.cz/leco">klepeto.kuzelovi.cz/leco</a> · <a href="chyby.php">🐞 Hlášení chyb</a> · <a href="https://github.com/Vilda007/stl2leco" target="_blank" rel="noopener">GitHub</a></p>
+    <p>STL2LEČO · <a href="https://klepeto.kuzelovi.cz/leco">klepeto.kuzelovi.cz/leco</a> · <a href="chyby.php">🐞 Hlášení chyb</a> · <a href="mailto:vilem@kuzelovi.cz">✉️ vilem@kuzelovi.cz</a> · <a href="https://github.com/Vilda007/stl2leco" target="_blank" rel="noopener">GitHub</a></p>
     <p class="fine">De-LEGO-izovaná stavebnice LEČO. Modely generovány z jednoho parametrického zdroje.</p>
     <p class="fine build-info">__LECO_BUILD_INFO__</p>
   </div>
