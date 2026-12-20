@@ -8,6 +8,7 @@ buildu, použitém leco-core a čase nasazení.
 import ftplib
 import html
 import io
+import json
 import os
 import re
 import subprocess
@@ -34,6 +35,7 @@ DRY = '--dry-run' in sys.argv
 TEXT_EXTS = ('.php', '.js', '.html', '.css')
 GITHUB_REPO_URL = 'https://github.com/Vilda007/stl2leco'
 LECO_CORE_URL = 'https://github.com/Vilda007/leco-core'
+LECO_CORE_VERSION_FILE = os.path.join(BASE, 'web', 'js', 'leco-core', 'VERSION.json')
 BUILD_INFO_TOKEN = '__LECO_BUILD_INFO__'
 BUILD_INFO_PLAIN_TOKEN = '__LECO_BUILD_INFO_PLAIN__'
 
@@ -116,7 +118,39 @@ def build_info_meta(stamp):
 
     core_plain = ''
     core_html = ''
-    if os.path.isdir(LECO_CORE_DIR):
+    meta = {}
+    if os.path.isfile(LECO_CORE_VERSION_FILE):
+        try:
+            with open(LECO_CORE_VERSION_FILE, encoding='utf-8') as fp:
+                meta = json.load(fp)
+        except Exception:
+            meta = {}
+    if meta.get('release') or meta.get('commit') or meta.get('shortCommit'):
+        c_repo = meta.get('repo') or LECO_CORE_URL
+        c_rel = os.environ.get('LECO_CORE_RELEASE') or meta.get('release') or 'dev'
+        c_ahead = int(meta.get('ahead') or 0)
+        c_full = meta.get('commit') or ''
+        c_short = meta.get('shortCommit') or (c_full[:7] if c_full else 'unknown')
+        if c_rel != 'dev':
+            c_rel_p = f'{c_rel}+{c_ahead}' if c_ahead > 0 else c_rel
+            c_rel_h = (
+                f'<a href="{c_repo}/releases/tag/{html.escape(c_rel, True)}" '
+                f'target="_blank" rel="noopener">{html.escape(c_rel)}</a>'
+                + (f'+{c_ahead}' if c_ahead > 0 else '')
+            )
+        else:
+            c_rel_p = 'dev'
+            c_rel_h = 'dev'
+        if c_full:
+            c_sha_h = (
+                f'<a href="{c_repo}/commit/{html.escape(c_full, True)}" '
+                f'target="_blank" rel="noopener"><code>{html.escape(c_short)}</code></a>'
+            )
+        else:
+            c_sha_h = f'<code>{html.escape(c_short)}</code>'
+        core_plain = f' · leco-core {c_rel_p} ({c_short})'
+        core_html = f' · leco-core {c_rel_h} ({c_sha_h})'
+    elif os.path.isdir(LECO_CORE_DIR):
         c_rel_p, c_rel_h, c_sha_p, c_sha_h = _format_repo_ref(LECO_CORE_DIR, LECO_CORE_URL)
         core_plain = f' · leco-core {c_rel_p} ({c_sha_p})'
         core_html = f' · leco-core {c_rel_h} ({c_sha_h})'
@@ -155,6 +189,7 @@ DEFAULT_WEB_FILES = [
     'js/leco-core/csg-manifold.js',
     'js/leco-core/legalize-core.js',
     'js/leco-core/legalize-slice-core.js',
+    'js/leco-core/VERSION.json',
     'js/mesh/csg-manifold.js',
     'js/vendor/manifold/manifold.js',
     'js/vendor/manifold/manifold.wasm',
