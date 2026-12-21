@@ -6,7 +6,7 @@ Online převodník libovolných 3D modelů (**STL**, **OBJ**, **3MF**) na 100 % 
 
 Živá aplikace: **https://klepeto.kuzelovi.cz/leco/**
 
-[![License: CC BY-NC-SA 4.0](https://img.shields.io/badge/License-CC%20BY--NC--SA%204.0-lightgrey.svg)](https://creativecommons.org/licenses/by-nc-sa/4.0/) [![DEUSPROOF: v1.0.0 notarized](https://deusproof.com/api/verify/5004dba3-3280-4ed5-9c5c-016b40a3faaf/badge.svg)](https://deusproof.com/verify/5004dba3-3280-4ed5-9c5c-016b40a3faaf)
+[![License: CC BY-NC-SA 4.0](https://img.shields.io/badge/License-CC%20BY--NC--SA%204.0-lightgrey.svg)](https://creativecommons.org/licenses/by-nc-sa/4.0/) [![DEUSPROOF: v1.1.0 notarized](https://deusproof.com/api/verify/803ff1ac-f358-4469-bf82-d1d211cc1dcf/badge.svg)](https://deusproof.com/verify/803ff1ac-f358-4469-bf82-d1d211cc1dcf)
 
 ![Náhled STL2LEČO — původní model, režim 2 (přesný tvar) a režim 1 (skutečné kostičky)](preview.jpg)
 
